@@ -28,6 +28,14 @@ const EXAMPLES = [
 const isHash = (s: string) => /^0x[0-9a-fA-F]{64}$/.test(s);
 
 /**
+ * Per request, when another public node can take over: testnet.ckb.dev can take
+ * 15-30 s for one big cell that testnet.ckbapp.dev sends in 1-2 s, so the page
+ * moves on sooner than the library's 30 s. A node given with ?rpc= has nothing
+ * to fall back to, and keeps the 30 s.
+ */
+const FALLBACK_TIMEOUT_MS = 15_000;
+
+/**
  * `?rpc=https://…`: one testnet node to use instead of the public ones (no
  * fallback then). Only https, so the page never sends requests in the clear.
  */
@@ -405,7 +413,9 @@ function Cycles({ hash, label, rpcUrl }: { hash: string; label: (g: ScriptGroup)
       // take one node longer than the timeout) goes to the next. Same chain, same data.
       const plan = await replay.planReplay(
         hash,
-        rpcUrl ? { rpcUrl, network: "testnet" } : { rpcUrls: replay.PUBLIC_RPC_NODES.testnet, network: "testnet" },
+        rpcUrl
+          ? { rpcUrl, network: "testnet" }
+          : { rpcUrls: replay.PUBLIC_RPC_NODES.testnet, network: "testnet", timeoutMs: FALLBACK_TIMEOUT_MS },
       );
       check();
       say(`fetched from ${(plan.nodes ?? [plan.rpcUrl]).join(", ")}`);
