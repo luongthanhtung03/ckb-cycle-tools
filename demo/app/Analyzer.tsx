@@ -27,6 +27,22 @@ const EXAMPLES = [
 
 const isHash = (s: string) => /^0x[0-9a-fA-F]{64}$/.test(s);
 
+/**
+ * `?rpc=https://…`: one testnet node to use instead of the public ones (no
+ * fallback then). Only https, so the page never sends requests in the clear.
+ */
+function rpcOverride(): { url?: string; error?: string } {
+  const raw = new URLSearchParams(window.location.search).get("rpc");
+  if (raw === null) return {};
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "https:") return { url: url.href };
+  } catch {
+    // Not a URL: said below.
+  }
+  return { error: `ignoring ?rpc=${raw}: expected an https:// node URL; using the public testnet nodes` };
+}
+
 // Names people give their own scripts, kept in this browser only. Keyed by
 // code hash alone: one name follows a script whichever hash_type points at it.
 const NAMES_KEY = "ckb-cycle-tools:names";
@@ -46,7 +62,12 @@ function saveNames(names: Record<string, string>) {
 }
 
 export default function Analyzer() {
-  const client = useMemo(() => new ccc.ClientPublicTestnet(), []);
+  const rpc = useMemo(rpcOverride, []);
+  // CCC's public client already falls back between the public nodes; with ?rpc= it asks that node only.
+  const client = useMemo(
+    () => (rpc.url ? new ccc.ClientPublicTestnet({ url: rpc.url, fallbacks: [rpc.url] }) : new ccc.ClientPublicTestnet()),
+    [rpc.url],
+  );
   const [input, setInput] = useState("");
   const [result, setResult] = useState<TxAnalysis>();
   const [error, setError] = useState<string>();
@@ -62,7 +83,7 @@ export default function Analyzer() {
       return;
     }
     // Shareable: the URL always reflects the transaction on screen.
-    window.history.replaceState(null, "", `?tx=${hash}`);
+    window.history.replaceState(null, "", `?tx=${hash}${rpc.url ? `&rpc=${encodeURIComponent(rpc.url)}` : ""}`);
     setBusy(true);
     try {
       setResult(await analyzeTransaction(client, hash));
@@ -97,6 +118,8 @@ export default function Analyzer() {
           a script for its full code hash, or to name it. ·{" "}
           <a href="https://github.com/luongthanhtung03/ckb-cycle-tools">source</a>
         </p>
+        {rpc.url && <p className="hint"># node: {rpc.url} (from ?rpc=)</p>}
+        {rpc.error && <p className="warn"># {rpc.error}</p>}
 
         <form
           className="block"
@@ -138,7 +161,7 @@ export default function Analyzer() {
               </p>
             )}
             {error && <p className="bad">error: {error}</p>}
-            {result && <Result a={result} />}
+            {result && <Result a={result} rpcUrl={rpc.url} />}
           </section>
         )}
 
@@ -164,7 +187,7 @@ function Bar({ value, max }: { value: bigint; max: bigint }) {
   );
 }
 
-function Result({ a }: { a: TxAnalysis }) {
+function Result({ a, rpcUrl }: { a: TxAnalysis; rpcUrl?: string }) {
   const [names, setNames] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string>();
   useEffect(() => setNames(loadNames()), []);
@@ -283,7 +306,7 @@ function Result({ a }: { a: TxAnalysis }) {
           </table>
         </div>
       )}
-      {a.groups.length > 0 && <Cycles key={a.hash} hash={a.hash} label={label} />}
+      {a.groups.length > 0 && <Cycles key={a.hash} hash={a.hash} label={label} rpcUrl={rpcUrl} />}
       {a.groups.length > 0 && (
         <p className="hint mono">
           # the same replay with the native ckb-debugger: the CLI (from a clone of the repo)
@@ -329,7 +352,7 @@ const mb = (n: number) => (n / 1e6).toFixed(1);
  * group of the transaction, the same way the CLI does with the native binary.
  * Nothing is downloaded until the button is pressed.
  */
-function Cycles({ hash, label }: { hash: string; label: (g: ScriptGroup) => string }) {
+function Cycles({ hash, label, rpcUrl }: { hash: string; label: (g: ScriptGroup) => string; rpcUrl?: string }) {
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
   const [download, setDownload] = useState<string>();
@@ -378,8 +401,14 @@ function Cycles({ hash, label }: { hash: string; label: (g: ScriptGroup) => stri
       setDownload(undefined);
       say(`${dbg.version} ready`);
       say("fetching the transaction, its input cells and cell deps…");
-      const plan = await replay.planReplay(hash);
+      // The public nodes in turn: a request one does not answer (a big transaction can
+      // take one node longer than the timeout) goes to the next. Same chain, same data.
+      const plan = await replay.planReplay(
+        hash,
+        rpcUrl ? { rpcUrl, network: "testnet" } : { rpcUrls: replay.PUBLIC_RPC_NODES.testnet, network: "testnet" },
+      );
       check();
+      say(`fetched from ${(plan.nodes ?? [plan.rpcUrl]).join(", ")}`);
       if (plan.nodeCycles === undefined && plan.status === "committed") {
         const cycles = await nodeCyclesAt(SECOND_NODE, hash).catch(() => undefined);
         check();

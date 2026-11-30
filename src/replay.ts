@@ -10,6 +10,7 @@ import { cccA } from "@ckb-ccc/core/advanced";
 import { groupScripts, knownScriptNames, type ScriptGroup } from "./analyze.js";
 import {
   buildMockTransaction,
+  fallbackRpc,
   httpRpc,
   isCellbase,
   mockFromTransaction,
@@ -82,6 +83,12 @@ export interface ReplayOptions {
   network?: "testnet" | "mainnet";
   /** A node to fetch from instead of the public one for `network`. */
   rpcUrl?: string;
+  /**
+   * Public nodes of `network` to fetch from instead of one (e.g.
+   * PUBLIC_RPC_NODES.testnet), tried in order: a request one does not answer
+   * goes to the next (fallbackRpc). Ignored when `rpcUrl` is given.
+   */
+  rpcUrls?: readonly string[];
   /** Per RPC request, in milliseconds. Default 30 s. */
   timeoutMs?: number;
   /**
@@ -118,6 +125,15 @@ export const TYPE_ID_CODE_HASH = "0x00000000000000000000000000000000000000000000
 export const TYPE_ID_CYCLES = 1_000_000n;
 
 export const PUBLIC_RPC = { testnet: "https://testnet.ckb.dev/", mainnet: "https://mainnet.ckb.dev/" };
+
+/**
+ * The public nodes of each network, in the order to try them (the same ones,
+ * in the same order, as CCC's ClientPublicTestnet and ClientPublicMainnet over HTTP).
+ */
+export const PUBLIC_RPC_NODES = {
+  testnet: [PUBLIC_RPC.testnet, "https://testnet.ckbapp.dev/"],
+  mainnet: [PUBLIC_RPC.mainnet, "https://mainnet.ckbapp.dev/"],
+} as const;
 
 const toScript = (s: RpcScript): ccc.ScriptLike => ({ codeHash: s.code_hash, hashType: s.hash_type as ccc.HashType, args: s.args });
 
@@ -234,7 +250,10 @@ export interface ReplayPlan {
   scriptVersion: 0 | 1 | 2;
   /** "testnet", "mainnet", or a devnet's chain id: what the node says it serves, when it was asked. */
   network: string;
+  /** The node asked; with `rpcUrls`, the first that answered (`nodes` lists every one that did). */
   rpcUrl: string;
+  /** With `rpcUrls`: every node that answered a request, in the order each first did. */
+  nodes?: string[];
   /** The node's limit for one transaction, when known (the option, or the node's `max_block_cycles`); else DEFAULT_TX_CYCLE_LIMIT applies. */
   txCycleLimit?: bigint;
 }
@@ -295,8 +314,11 @@ export async function planReplay(
   target: string | RpcTransaction | MockTransaction,
   options: ReplayOptions = {},
 ): Promise<ReplayPlan> {
-  const rpcUrl = options.rpcUrl ?? PUBLIC_RPC[options.network ?? "testnet"];
-  const rpc = httpRpc(rpcUrl, { ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }) });
+  const urls = options.rpcUrl === undefined && options.rpcUrls?.length ? options.rpcUrls : undefined;
+  let rpcUrl = options.rpcUrl ?? urls?.[0] ?? PUBLIC_RPC[options.network ?? "testnet"];
+  const http = { ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }) };
+  const answered = new Set<string>();
+  const rpc = urls ? fallbackRpc(urls, { ...http, onAnswer: (url) => answered.add(url) }) : httpRpc(rpcUrl, http);
   const isMock = typeof target === "object" && "mock_info" in target;
 
   // The node's chain and hardfork epochs are asked alongside the transaction:
@@ -313,6 +335,7 @@ export async function planReplay(
     isMock ? undefined : consensusOf(rpc, rpcUrl, options),
   ]);
   const { mock, cycles, status, epoch } = fetched;
+  if (urls) rpcUrl = [...answered][0] ?? rpcUrl;
   const network = consensus?.network ?? options.network ?? "testnet";
   const txCycleLimit = options.txCycleLimit ?? consensus?.maxBlockCycles;
   const groups = groupsOf(mock);
@@ -342,6 +365,7 @@ export async function planReplay(
       (epoch === undefined ? 2 : scriptVersionAt(consensus?.vmEpochs ?? (network === "mainnet" ? "mainnet" : "testnet"), epoch)),
     network,
     rpcUrl,
+    ...(urls && { nodes: [...answered] }),
     ...(txCycleLimit !== undefined && { txCycleLimit }),
   };
 }

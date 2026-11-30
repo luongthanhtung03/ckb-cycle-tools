@@ -4,14 +4,16 @@ export { analyzeTransaction, groupScripts, knownScriptNames, TransactionNotFound
 export type { ScriptGroup, TxAnalysis } from "./analyze.js";
 export {
   buildMockTransaction,
+  fallbackRpc,
   httpRpc,
   isCellbase,
   mockFromTransaction,
   nodeConsensus,
   parseOutPointVec,
+  RpcTransportError,
   scriptVersionAt,
 } from "./mock.js";
-export type { HttpRpcOptions, MockTransaction, NodeConsensus, Rpc, RpcOutPoint, RpcTransaction, VmEpochs } from "./mock.js";
+export type { FallbackRpcOptions, HttpRpcOptions, MockTransaction, NodeConsensus, Rpc, RpcOutPoint, RpcTransaction, VmEpochs } from "./mock.js";
 export {
   checkMockTransaction,
   checkTypeId,

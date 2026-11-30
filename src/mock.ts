@@ -59,6 +59,16 @@ export interface HttpRpcOptions {
 }
 
 export const DEFAULT_RPC_TIMEOUT_MS = 30_000;
+
+/**
+ * The node did not answer the request properly: no answer in time, not
+ * reachable, an HTTP error, or not JSON-RPC. Another node may answer it
+ * (fallbackRpc). An error the node itself returned is not one of these.
+ */
+export class RpcTransportError extends Error {
+  override name = "RpcTransportError";
+}
+
 const RETRY_STATUS = new Set([429, 502, 503, 504]);
 
 export function httpRpc(url: string, options: HttpRpcOptions = {}): Rpc {
@@ -72,6 +82,7 @@ export function httpRpc(url: string, options: HttpRpcOptions = {}): Rpc {
   // A waiting request takes over the slot directly, so `active` never overshoots.
   const release = () => (queue.length ? queue.shift()!() : active--);
 
+  const timedOut = (method: string) => new RpcTransportError(`${method}: no answer from ${url} within ${timeoutMs / 1000} s`);
   const post = async (method: string, body: string) => {
     try {
       return await fetch(url, {
@@ -82,10 +93,10 @@ export function httpRpc(url: string, options: HttpRpcOptions = {}): Rpc {
       });
     } catch (e) {
       const err = e as { name?: string; cause?: { code?: string; message?: string } };
-      if (err.name === "TimeoutError") throw new Error(`${method}: no answer from ${url} within ${timeoutMs / 1000} s`);
+      if (err.name === "TimeoutError") throw timedOut(method);
       // fetch says only "fetch failed"; the reason (ECONNREFUSED, ENOTFOUND…) is in its cause.
       const why = err.cause?.code ?? err.cause?.message ?? (e instanceof Error ? e.message : String(e));
-      throw new Error(`${method}: cannot reach ${url} (${why})`);
+      throw new RpcTransportError(`${method}: cannot reach ${url} (${why})`);
     }
   };
 
@@ -99,18 +110,57 @@ export function httpRpc(url: string, options: HttpRpcOptions = {}): Rpc {
         await new Promise((r) => setTimeout(r, 1000));
         res = await post(method, body);
       }
-      if (!res.ok) throw new Error(`${method}: HTTP ${res.status} from ${url}`);
+      if (!res.ok) throw new RpcTransportError(`${method}: HTTP ${res.status} from ${url}`);
       let json: { result?: T; error?: { message: string } };
       try {
         json = await res.json();
-      } catch {
-        throw new Error(`${method}: ${url} did not answer with JSON-RPC`);
+      } catch (e) {
+        // The timeout covers the body too: a big answer still arriving when it ends is no answer, not a bad one.
+        if ((e as { name?: string }).name === "TimeoutError") throw timedOut(method);
+        throw new RpcTransportError(`${method}: ${url} did not answer with JSON-RPC`);
       }
       if (json.error) throw new Error(`${method}: ${json.error.message}`);
       return json.result as T;
     } finally {
       release();
     }
+  };
+}
+
+export interface FallbackRpcOptions extends HttpRpcOptions {
+  /** Hears the node that answered each request. */
+  onAnswer?: (url: string) => void;
+}
+
+/**
+ * One Rpc over several nodes of the same chain, tried in order: a request a
+ * node does not answer (RpcTransportError) goes to the next one. Each request
+ * starts at the node that answered last, so a slow node costs its timeout once,
+ * not on every request. An error the node returned (JSON-RPC `error`) is an
+ * answer, and is not sent elsewhere. Committed data are the same on every node
+ * of a chain, so which node answers does not change a result.
+ */
+export function fallbackRpc(urls: readonly string[], options: FallbackRpcOptions = {}): Rpc {
+  if (urls.length === 0) throw new Error("fallbackRpc: no node URL");
+  const { onAnswer, ...http } = options;
+  const nodes = urls.map((url) => ({ url, rpc: httpRpc(url, http) }));
+  let first = 0;
+  return async <T>(method: string, params: unknown[]) => {
+    const failures: string[] = [];
+    const start = first;
+    for (let i = 0; i < nodes.length; i++) {
+      const at = (start + i) % nodes.length;
+      try {
+        const result = await nodes[at].rpc<T>(method, params);
+        first = at;
+        onAnswer?.(nodes[at].url);
+        return result;
+      } catch (e) {
+        if (!(e instanceof RpcTransportError)) throw e;
+        failures.push(e.message);
+      }
+    }
+    throw new RpcTransportError(failures.length === 1 ? failures[0] : `no node answered: ${failures.join("; ")}`);
   };
 }
 

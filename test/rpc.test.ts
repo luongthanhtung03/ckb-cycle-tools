@@ -6,15 +6,19 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildMockTransaction, httpRpc, nodeConsensus, scriptVersionAt, type Rpc } from "../src/mock.js";
-import { planReplay } from "../src/replay.js";
+import { buildMockTransaction, fallbackRpc, httpRpc, nodeConsensus, RpcTransportError, scriptVersionAt, type Rpc } from "../src/mock.js";
+import { planReplay, PUBLIC_RPC_NODES } from "../src/replay.js";
 
 const H = (c: string) => "0x" + c.repeat(64);
 
 let server: Server | undefined;
+/** Every server a test started (fallbackRpc tests start several). */
+const servers: Server[] = [];
 afterEach(() => {
-  server?.closeAllConnections();
-  server?.close();
+  for (const s of servers.splice(0)) {
+    s.closeAllConnections();
+    s.close();
+  }
   server = undefined;
 });
 
@@ -31,8 +35,20 @@ async function serve(handle: (method: string, params: unknown[]) => unknown | Pr
       res.end(JSON.stringify({ id, jsonrpc: "2.0", result }));
     });
   });
+  servers.push(server);
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
   return `http://127.0.0.1:${(server!.address() as AddressInfo).port}/`;
+}
+
+/** A server that answers every request with `body` as it is (not JSON-RPC unless it says so). */
+async function serveRaw(body: string, status = 200): Promise<string> {
+  const s = createServer((_, res) => {
+    res.statusCode = status;
+    res.end(body);
+  });
+  servers.push(s);
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+  return `http://127.0.0.1:${(s.address() as AddressInfo).port}/`;
 }
 
 const consensus = (id: string, v1: number, v2: number) => ({
@@ -75,10 +91,103 @@ describe("httpRpc", () => {
   });
 
   it("says when the answer is not JSON-RPC", async () => {
-    server = createServer((_, res) => res.end("<html>"));
+    const url = await serveRaw("<html>");
+    await expect(httpRpc(url)("get_consensus", [])).rejects.toThrow(`get_consensus: ${url} did not answer with JSON-RPC`);
+  });
+
+  it("calls an answer whose body is still arriving at the timeout no answer, not a bad answer", async () => {
+    // Found on the live demo: a 562 KB transaction took one public node longer than the timeout to send,
+    // and the page said "did not answer with JSON-RPC".
+    server = createServer((_, res) => {
+      res.setHeader("content-type", "application/json");
+      res.write('{"id":1,"jsonrpc":"2.0","result":"0x');
+    });
+    servers.push(server);
     await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-    await expect(httpRpc(url)("get_consensus", [])).rejects.toThrow(`get_consensus: ${url} did not answer with JSON-RPC`);
+    const err = await httpRpc(url, { timeoutMs: 200 })("get_transaction", []).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(RpcTransportError);
+    expect((err as Error).message).toBe(`get_transaction: no answer from ${url} within 0.2 s`);
+  });
+
+  it("marks what another node could answer as a transport error, and what the node said as not", async () => {
+    const http = await serveRaw("busy", 500);
+    await expect(httpRpc(http)("get_tip_block_number", [])).rejects.toBeInstanceOf(RpcTransportError);
+    const said = await serveRaw(JSON.stringify({ id: 1, jsonrpc: "2.0", error: { code: -1, message: "nope" } }));
+    const err = await httpRpc(said)("get_tip_block_number", []).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(RpcTransportError);
+  });
+});
+
+describe("fallbackRpc", () => {
+  const counting = async (answer: string) => {
+    const seen: string[] = [];
+    const url = await serve((method) => (seen.push(method), answer));
+    return { url, seen };
+  };
+
+  it("sends a request the first node does not answer in time to the next", async () => {
+    const slow = await serve(() => null);
+    const fast = await counting("0x1");
+    const answered: string[] = [];
+    const rpc = fallbackRpc([slow, fast.url], { timeoutMs: 200, onAnswer: (u) => answered.push(u) });
+    expect(await rpc("get_transaction", [])).toBe("0x1");
+    expect(answered).toEqual([fast.url]);
+  });
+
+  it("moves on from a node that answers with something other than JSON-RPC, or an HTTP error", async () => {
+    const html = await serveRaw("<html>gateway</html>");
+    const busy = await serveRaw("", 500);
+    const good = await counting("0x2");
+    expect(await fallbackRpc([html, busy, good.url])("get_tip_block_number", [])).toBe("0x2");
+  });
+
+  it("starts the next request at the node that answered last, so a slow node costs its timeout once", async () => {
+    let slowAsked = 0;
+    const slow = await serve(() => (slowAsked++, null));
+    const fast = await counting("0x3");
+    const rpc = fallbackRpc([slow, fast.url], { timeoutMs: 200 });
+    await rpc("a", []);
+    await rpc("b", []);
+    await rpc("c", []);
+    expect(slowAsked).toBe(1);
+    expect(fast.seen).toEqual(["a", "b", "c"]);
+  });
+
+  it("asks only the first node while it answers", async () => {
+    const first = await counting("0x4");
+    const second = await counting("0x5");
+    const rpc = fallbackRpc([first.url, second.url]);
+    expect(await rpc("a", [])).toBe("0x4");
+    expect(await rpc("b", [])).toBe("0x4");
+    expect(second.seen).toEqual([]);
+  });
+
+  it("does not send an error the node returned to another node", async () => {
+    const refuses = await serveRaw(JSON.stringify({ id: 1, jsonrpc: "2.0", error: { code: -3, message: "invalid params" } }));
+    const other = await counting("0x6");
+    await expect(fallbackRpc([refuses, other.url])("get_transaction", [])).rejects.toThrow("get_transaction: invalid params");
+    expect(other.seen).toEqual([]);
+  });
+
+  it("says what each node did when none answered", async () => {
+    const slow = await serve(() => null);
+    const html = await serveRaw("<html>");
+    const err = await fallbackRpc([slow, html], { timeoutMs: 200 })("get_transaction", []).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(RpcTransportError);
+    expect((err as Error).message).toBe(
+      `no node answered: get_transaction: no answer from ${slow} within 0.2 s; get_transaction: ${html} did not answer with JSON-RPC`,
+    );
+  });
+
+  it("needs at least one node", () => {
+    expect(() => fallbackRpc([])).toThrow(/no node URL/);
+  });
+
+  it("lists the public nodes of each network, the default one first", () => {
+    expect(PUBLIC_RPC_NODES.testnet).toEqual(["https://testnet.ckb.dev/", "https://testnet.ckbapp.dev/"]);
+    expect(PUBLIC_RPC_NODES.mainnet).toEqual(["https://mainnet.ckb.dev/", "https://mainnet.ckbapp.dev/"]);
   });
 });
 
@@ -149,5 +258,24 @@ describe("planReplay", () => {
   it("stops rather than guess when a node given by URL cannot say", async () => {
     const url = await node(undefined);
     await expect(planReplay(H("a"), { rpcUrl: url, timeoutMs: 300 })).rejects.toThrow(/cannot read the hardfork epochs/);
+  });
+
+  it("with rpcUrls, fetches from the next node when one does not answer, and plans the same replay", async () => {
+    const down = await serve(() => null);
+    const up = await node(consensus("ckb", 5414, 12293));
+    const direct = await planReplay(H("a"), { rpcUrl: up, network: "mainnet" });
+    const viaFallback = await planReplay(H("a"), { rpcUrls: [down, up], network: "mainnet", timeoutMs: 200 });
+    expect(viaFallback).toMatchObject({ rpcUrl: up, nodes: [up] });
+    // Which node answered is reported, but changes nothing else.
+    const { nodes: _, ...rest } = viaFallback;
+    expect(rest).toEqual(direct);
+  });
+
+  it("ignores rpcUrls when a node is given by URL", async () => {
+    const down = await serve(() => null);
+    const url = await node(consensus("ckb", 5414, 12293));
+    const plan = await planReplay(H("a"), { rpcUrl: url, rpcUrls: [down] });
+    expect(plan.rpcUrl).toBe(url);
+    expect("nodes" in plan).toBe(false);
   });
 });
