@@ -53,7 +53,9 @@ for (const [what, path] of [["Rust binary", RUST_BIN], ["JS bytecode (npm run be
     process.exit(2);
   }
 }
-// ckb-testtool spawns ckb-debugger by bare name: put the real executable's directory on PATH.
+// ckb-testtool 1.0.5 spawns ckb-debugger by bare name: put the real executable's directory on PATH.
+// https://github.com/nervosnetwork/ckb-js-vm/pull/105 (merged 30 Nov 2026) makes it read CKB_DEBUGGER_PATH; keep
+// this until a ckb-testtool release has it.
 process.env.PATH = `${dirname(resolveDebugger())}${delimiter}${process.env.PATH ?? ""}`;
 
 /** How each implementation turns user args into a lock script inside a mock tx. */

@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
 import { resolveDebugger } from "../../dist/index.js";
 
 // ckb-testtool's ESM build uses extensionless imports plain Node cannot load; its
-// CommonJS build is fine.
+// CommonJS build is fine. Fixed upstream in https://github.com/nervosnetwork/ckb-js-vm/pull/104
+// (merged 27 Nov 2026), not yet in a release (1.0.5 is the latest).
 const require = createRequire(import.meta.url);
 const { DEFAULT_SCRIPT_CKB_JS_VM } = require("ckb-testtool");
 

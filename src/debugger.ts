@@ -12,6 +12,10 @@ import { delimiter, join } from "node:path";
  *
  * Order: `CKB_DEBUGGER_PATH`, then PATH (executables only, never `.cmd`), then
  * offckb's tools directory on Windows.
+ *
+ * ckb-testtool itself reads `CKB_DEBUGGER_PATH` since
+ * https://github.com/nervosnetwork/ckb-js-vm/pull/105 (merged 30 Nov 2026, not in a
+ * ckb-testtool release yet; 1.0.5 is the latest).
  */
 export interface ResolveOptions {
   env?: NodeJS.ProcessEnv;

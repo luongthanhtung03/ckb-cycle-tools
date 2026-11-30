@@ -2,6 +2,17 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+- Docs: the two ckb-testtool bugs this repo works around are fixed upstream
+  and the notes say so, with links:
+  [ckb-js-vm#104](https://github.com/nervosnetwork/ckb-js-vm/pull/104) (ESM imports, merged 27 Nov 2026) and
+  [ckb-js-vm#105](https://github.com/nervosnetwork/ckb-js-vm/pull/105) (`CKB_DEBUGGER_PATH` and spawn errors, merged
+  30 Nov 2026). Neither fix is in a ckb-testtool release yet (1.0.5 is the
+  latest on npm), so the debugger resolver and the benchmarks' workarounds
+  stay.
+
 ## 1.6.1 (2026-11-26)
 
 ### Fixed

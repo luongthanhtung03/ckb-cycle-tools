@@ -38,6 +38,12 @@ There is no convenient way to answer the two questions people actually have:
   the `ckb-debugger` that offckb installs, because a `.cmd` shim is invisible to a
   bare-name `child_process` spawn. That blocks every contract test on Windows, and
   the workaround should not have to be rediscovered by everyone who hits it.
+  Both ckb-testtool bugs I hit are now fixed upstream:
+  [ckb-js-vm#105](https://github.com/nervosnetwork/ckb-js-vm/pull/105) (merged 30 Nov 2026) makes `Verifier` read
+  `CKB_DEBUGGER_PATH` and explain spawn failures, including the `.cmd` shim
+  case, and [ckb-js-vm#104](https://github.com/nervosnetwork/ckb-js-vm/pull/104) (merged 27 Nov 2026) lets
+  `import "ckb-testtool"` load in plain Node. Neither is in a ckb-testtool
+  release yet (1.0.5 is the latest on npm), so this repo keeps its resolver.
 
 ## Install
 
