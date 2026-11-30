@@ -11,8 +11,16 @@ This project follows [semantic versioning](https://semver.org/).
   transaction with large cells
   (0x206011ca1e3c4c33622525f05f0a5fa7ec0cfa11c4f8c10b4eafa038aed7e860), that
   node took 16 to 30+ s per request. The page lists the nodes that answered.
+  With the public nodes, a request now gets 15 s (the library default is
+  30 s) before the next node is asked.
   `?rpc=https://…` uses one testnet node of your choice instead, with no
   fallback; anything that is not https is ignored, and the page says so.
+- Web demo: the inspect step uses the same public nodes, in the same order,
+  with the same 15 s timeout. Before, CCC's default client asked
+  `wss://` and `https://` on testnet.ckb.dev for 30 s each before
+  testnet.ckbapp.dev. On that transaction, inspect took about 50 s and now
+  takes about 21 s; inspect plus per-group cycles went from about 100 s to
+  about 42 s.
 - When the timeout ends a request while the answer is still arriving,
   `httpRpc` now says `no answer from <url> within N s`. It said
   `did not answer with JSON-RPC`.
