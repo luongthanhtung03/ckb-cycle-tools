@@ -3,7 +3,7 @@
 import { ccc } from "@ckb-ccc/core";
 import { analyzeTransaction, type ScriptGroup, type TxAnalysis } from "ckb-cycle-tools/analyze";
 import type { FlameChild } from "ckb-cycle-tools/children";
-import type { Profile, ProfiledGroup } from "ckb-cycle-tools/replay";
+import { PUBLIC_RPC_NODES, type Profile, type ProfiledGroup } from "ckb-cycle-tools/replay";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { loadDebugger, WorkerStopped } from "./debugger";
 import { Flame } from "./Flame";
@@ -71,11 +71,14 @@ function saveNames(names: Record<string, string>) {
 
 export default function Analyzer() {
   const rpc = useMemo(rpcOverride, []);
-  // CCC's public client already falls back between the public nodes; with ?rpc= it asks that node only.
-  const client = useMemo(
-    () => (rpc.url ? new ccc.ClientPublicTestnet({ url: rpc.url, fallbacks: [rpc.url] }) : new ccc.ClientPublicTestnet()),
-    [rpc.url],
-  );
+  // The same nodes, order and timeout as the per-group replay. CCC's own default starts with
+  // wss:// and https:// on testnet.ckb.dev at 30 s each, ~50 s for a big transaction before
+  // testnet.ckbapp.dev is asked. With ?rpc= it asks that node only.
+  const client = useMemo(() => {
+    if (rpc.url) return new ccc.ClientPublicTestnet({ url: rpc.url, fallbacks: [rpc.url] });
+    const [url, ...fallbacks] = PUBLIC_RPC_NODES.testnet;
+    return new ccc.ClientPublicTestnet({ url, fallbacks, timeout: FALLBACK_TIMEOUT_MS });
+  }, [rpc.url]);
   const [input, setInput] = useState("");
   const [result, setResult] = useState<TxAnalysis>();
   const [error, setError] = useState<string>();
