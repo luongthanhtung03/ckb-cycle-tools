@@ -54,7 +54,7 @@
     "ckb-testtool": "^1.0.5",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
-    "typescript": "~5.8.2",
+    "typescript": "~5.9.3",
     "vitest": "^4.1.12"
   },
   "dependencies": {
