@@ -3,7 +3,7 @@
 import { ccc } from "@ckb-ccc/core";
 import { analyzeTransaction, type ScriptGroup, type TxAnalysis } from "ckb-cycle-tools/analyze";
 import type { FlameChild } from "ckb-cycle-tools/children";
-import { PUBLIC_RPC_NODES, type Profile, type ProfiledGroup } from "ckb-cycle-tools/replay";
+import type { Profile, ProfiledGroup } from "ckb-cycle-tools/replay";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { loadDebugger, WorkerStopped } from "./debugger";
 import { Flame } from "./Flame";
@@ -34,6 +34,12 @@ const isHash = (s: string) => /^0x[0-9a-fA-F]{64}$/.test(s);
  * to fall back to, and keeps the 30 s.
  */
 const FALLBACK_TIMEOUT_MS = 15_000;
+
+/**
+ * The public testnet nodes, for this page: the library's two (PUBLIC_RPC_NODES),
+ * with testnet.ckbapp.dev first, as it answers big transactions in 1-2 s.
+ */
+const TESTNET_NODES = ["https://testnet.ckbapp.dev/", "https://testnet.ckb.dev/"];
 
 /**
  * `?rpc=https://…`: one testnet node to use instead of the public ones (no
@@ -76,7 +82,7 @@ export default function Analyzer() {
   // testnet.ckbapp.dev is asked. With ?rpc= it asks that node only.
   const client = useMemo(() => {
     if (rpc.url) return new ccc.ClientPublicTestnet({ url: rpc.url, fallbacks: [rpc.url] });
-    const [url, ...fallbacks] = PUBLIC_RPC_NODES.testnet;
+    const [url, ...fallbacks] = TESTNET_NODES;
     return new ccc.ClientPublicTestnet({ url, fallbacks, timeout: FALLBACK_TIMEOUT_MS });
   }, [rpc.url]);
   const [input, setInput] = useState("");
@@ -418,7 +424,7 @@ function Cycles({ hash, label, rpcUrl }: { hash: string; label: (g: ScriptGroup)
         hash,
         rpcUrl
           ? { rpcUrl, network: "testnet" }
-          : { rpcUrls: replay.PUBLIC_RPC_NODES.testnet, network: "testnet", timeoutMs: FALLBACK_TIMEOUT_MS },
+          : { rpcUrls: TESTNET_NODES, network: "testnet", timeoutMs: FALLBACK_TIMEOUT_MS },
       );
       check();
       say(`fetched from ${(plan.nodes ?? [plan.rpcUrl]).join(", ")}`);

@@ -6,7 +6,7 @@ This project follows [semantic versioning](https://semver.org/).
 
 ### Fixed
 - Web demo: "per-group cycles" now tries the public testnet nodes one after the
-  other (testnet.ckb.dev, then testnet.ckbapp.dev). Before, a request that
+  other (testnet.ckbapp.dev, then testnet.ckb.dev). Before, a request that
   testnet.ckb.dev did not answer within 30 s ended the replay. For a
   transaction with large cells
   (0x206011ca1e3c4c33622525f05f0a5fa7ec0cfa11c4f8c10b4eafa038aed7e860), that
@@ -18,9 +18,10 @@ This project follows [semantic versioning](https://semver.org/).
 - Web demo: the inspect step uses the same public nodes, in the same order,
   with the same 15 s timeout. Before, CCC's default client asked
   `wss://` and `https://` on testnet.ckb.dev for 30 s each before
-  testnet.ckbapp.dev. On that transaction, inspect took about 50 s and now
-  takes about 21 s; inspect plus per-group cycles went from about 100 s to
-  about 42 s.
+  testnet.ckbapp.dev. The page asks testnet.ckbapp.dev first, which answers
+  big transactions in 1 to 2 s. The library's `PUBLIC_RPC_NODES` order and
+  the CLI are unchanged. On that transaction, inspect plus per-group cycles
+  went from about 100 s to about 6.5 s.
 - When the timeout ends a request while the answer is still arriving,
   `httpRpc` now says `no answer from <url> within N s`. It said
   `did not answer with JSON-RPC`.
