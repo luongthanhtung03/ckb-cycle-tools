@@ -2,7 +2,7 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 1.7.1 (2026-12-01)
 
 ### Fixed
 - CLI: without `--rpc`, `ckb-cycles <tx-hash>`, `mock` and `flame` now ask the
