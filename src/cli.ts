@@ -3,10 +3,11 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { diffFailed, diffReports, formatMarkdown, formatText, termLine, termLines, type CycleReport } from "./diff.js";
-import { buildMockTransaction, httpRpc, mockFromTransaction } from "./mock.js";
+import { buildMockTransaction, mockFromTransaction } from "./mock.js";
+import { cliNodes, cliRpc, nodesText } from "./cli-nodes.js";
 import { flameTree, foldedTotal, formatFolded, functionCosts, renderFlameSvg } from "./flame.js";
 import { flameTransaction, mapTooLarge, MAX_LINKER_MAP, parseNames, profileTransaction, readTransactionJson, type FlameChild, type Profile } from "./profile.js";
-import { PUBLIC_RPC, sumLines } from "./replay.js";
+import { sumLines } from "./replay.js";
 import { serverExit, SERVER_EXIT_NOTE } from "./children.js";
 import { formatReport, runReport } from "./report.js";
 import { formatScan, scanTestMocks } from "./scan.js";
@@ -40,10 +41,15 @@ the cycles each group cost.
   --file       a transaction that is not on chain: one about to be sent, or one
                the node rejected. Shows which script refuses it and why. JSON in
                the node's RPC shape, a get_transaction result, or ccc.stringify(tx)
-  --rpc        the node to ask. Its chain and hardfork epochs (get_consensus)
-               decide the CKB-VM version, whatever the flags say; --mainnet with
-               a node that serves another chain stops with an error
-  --timeout    seconds to wait for each RPC answer (default 30)
+  --rpc        the node to ask, and only that one. Its chain and hardfork epochs
+               (get_consensus) decide the CKB-VM version, whatever the flags say;
+               --mainnet with a node that serves another chain stops with an error.
+               Without it: the public nodes, in order (testnet.ckb.dev, then
+               testnet.ckbapp.dev; mainnet.* with --mainnet); a request one does
+               not answer goes to the next. The last line names the node(s) that
+               answered. report keeps one node: --rpc, the config's "rpc", or
+               the network's ckb.dev node
+  --timeout    seconds to wait for each RPC answer, per node (default 30)
   --name       a label for your own script, shown instead of its code hash;
                repeat for several. Without :<hash-type> it applies to all of them
 
@@ -164,7 +170,7 @@ function table(p: Profile): string {
   } else if (p.status === "committed") {
     out.push("reported by node          not recorded by this node (try another with --rpc)");
   }
-  out.push(`${termLine(p.env.debugger)} · CKB-VM v${p.env.scriptVersion} for type scripts · ${p.env.network} · ${p.env.rpcUrl}`);
+  out.push(`${termLine(p.env.debugger)} · CKB-VM v${p.env.scriptVersion} for type scripts · ${p.env.network} · ${nodesText(p.env)}`);
   for (const g of p.groups.filter((g) => g.error)) out.push("", `${g.selector} stopped: ${termLine(g.error!)}`);
   for (const g of p.groups.filter((g) => g.logs.length)) {
     out.push("", `${g.selector} logged:`, ...g.logs.map((l) => `  ${termLine(l)}`));
@@ -286,7 +292,7 @@ async function mockCommand(args: string[]): Promise<number> {
     console.log(USAGE);
     return 2;
   }
-  const rpc = httpRpc(values.rpc ?? PUBLIC_RPC[values.mainnet ? "mainnet" : "testnet"], timeoutOf(values.timeout));
+  const rpc = cliRpc(values, timeoutOf(values.timeout));
   const mock = values.file
     ? await mockFromTransaction(rpc, readTransactionJson(await readFile(values.file, "utf8")))
     : (await buildMockTransaction(rpc, hash)).mock;
@@ -425,7 +431,8 @@ async function flameCommand(args: string[]): Promise<number> {
   const target = values.file ? readTransactionJson(await readFile(values.file, "utf8")) : hash;
   const { plan, groups, debugger: version, notes } = await flameTransaction(target, {
     ...(values.mainnet && { network: "mainnet" as const }),
-    ...(values.rpc && { rpcUrl: values.rpc }),
+    // Without --rpc, the public nodes of the network in order; --rpc is that node only.
+    ...cliNodes(values),
     ...timeoutOf(values.timeout),
     ...(values.debugger && { debuggerPath: values.debugger }),
     scriptNames: parseNames(values.name ?? []),
@@ -483,7 +490,7 @@ async function flameCommand(args: string[]): Promise<number> {
   }
   for (const n of notes ?? []) out.push(termLine(n));
   if (notes?.length) out.push("");
-  out.push(`${termLine(version)} · CKB-VM v${plan.scriptVersion} for type scripts · ${plan.network} · ${plan.rpcUrl}`);
+  out.push(`${termLine(version)} · CKB-VM v${plan.scriptVersion} for type scripts · ${plan.network} · ${nodesText(plan)}`);
   console.log(out.join("\n"));
   return bad || groups.some((g) => g.result !== 0) ? 1 : 0;
 }
@@ -565,7 +572,8 @@ async function main(): Promise<number> {
     // Only an explicit --mainnet is passed on, and checked against the node;
     // without it, the node itself says which chain it serves.
     ...(values.mainnet && { network: "mainnet" as const }),
-    ...(values.rpc && { rpcUrl: values.rpc }),
+    // Without --rpc, the public nodes of the network in order; --rpc is that node only.
+    ...cliNodes(values),
     ...timeoutOf(values.timeout),
     ...(values.debugger && { debuggerPath: values.debugger }),
     scriptNames: parseNames(values.name ?? []),

@@ -72,7 +72,15 @@ export interface Profile {
   overTxLimit?: { limit: bigint; sum: bigint };
   groups: ProfiledGroup[];
   /** Where the numbers came from, so a result can be reproduced. */
-  env: { debugger: string; network: string; rpcUrl: string; scriptVersion: number };
+  env: {
+    debugger: string;
+    network: string;
+    /** The node asked; over the public nodes, the first that answered. */
+    rpcUrl: string;
+    /** Over the public nodes (`rpcUrls`): every node that answered, in the order each first did. */
+    nodes?: string[];
+    scriptVersion: number;
+  };
 }
 
 export interface ReplayOptions {
@@ -434,7 +442,13 @@ export async function replayGroups(
     ...(stop && { nodeStopsAt: stop.stopsAt.selector }),
     ...(measuredCycles > limit && { overTxLimit: { limit, sum: measuredCycles } }),
     groups: profiled,
-    env: { debugger: options.debugger, network: plan.network, rpcUrl: plan.rpcUrl, scriptVersion: plan.scriptVersion },
+    env: {
+      debugger: options.debugger,
+      network: plan.network,
+      rpcUrl: plan.rpcUrl,
+      ...(plan.nodes && { nodes: plan.nodes }),
+      scriptVersion: plan.scriptVersion,
+    },
   };
 }
 

@@ -5,6 +5,21 @@ This project follows [semantic versioning](https://semver.org/).
 ## Unreleased
 
 ### Fixed
+- CLI: without `--rpc`, `ckb-cycles <tx-hash>`, `mock` and `flame` now ask the
+  public nodes in order (`PUBLIC_RPC_NODES`, through `fallbackRpc`):
+  `https://testnet.ckb.dev/`, then `https://testnet.ckbapp.dev/`, or the
+  `mainnet.*` pair with `--mainnet`. A request one node does not answer
+  (unreachable, no answer within `--timeout`, an HTTP error, not JSON-RPC)
+  goes to the next; an error a node returns, or "transaction not found", is
+  its answer and is not retried elsewhere. Before, the CLI asked
+  testnet.ckb.dev only, and
+  0x206011ca1e3c4c33622525f05f0a5fa7ec0cfa11c4f8c10b4eafa038aed7e860 often
+  ended with exit 2 (no answer within 30 s). It now gives 2,671,121, the
+  node's own total, with no flags. `--rpc <url>` still asks that one node,
+  with no fallback. `report` is unchanged (one node). The last output line
+  names every node that answered (`testnet · https://testnet.ckb.dev/,
+  https://testnet.ckbapp.dev/`), and `--json` has them in `env.nodes`, a new
+  optional field of `Profile.env`, set only over the public nodes.
 - Types: the published `.d.ts` files no longer need @types/node. A strict
   consumer without it (for example TypeScript 7, which no longer loads every
   `@types` package) got 3 errors, "Cannot find namespace 'NodeJS'", from

@@ -133,8 +133,19 @@ the node only on v1, and the CLI picks it from the block. The hardfork epochs co
 from the node it asks (`get_consensus`), never from a flag: `--rpc` with a mainnet
 node gives mainnet's schedule with or without `--mainnet`, and `--mainnet` with a
 node that serves another chain stops with an error. The output ends with the
-ckb-debugger version, that VM version, the network and the node used, so a result
-can be reproduced.
+ckb-debugger version, that VM version, the network and the node used (every node
+that answered, when more than one did), so a result can be reproduced.
+
+**Which node.** Without `--rpc`, the CLI asks the public nodes of the network in
+order, the same ones as CCC's public clients: `https://testnet.ckb.dev/`, then
+`https://testnet.ckbapp.dev/` (with `--mainnet`: `https://mainnet.ckb.dev/`, then
+`https://mainnet.ckbapp.dev/`). A request one node does not answer (unreachable,
+no answer within `--timeout`, an HTTP error, not JSON-RPC) goes to the next, and
+later requests start at the node that answered, so a slow node costs its timeout
+once. An answer is final: a node that says a transaction is unknown or rejected
+is not asked again elsewhere. `--rpc <url>` asks that one node only, with no
+fallback. This applies to the transaction form, `mock` and `flame`; `report`
+keeps one node (`--rpc`, the config's `rpc`, or the network's `*.ckb.dev` node).
 
 Some public nodes report `0x0` cycles for older blocks; the CLI then says the node
 did not record them instead of claiming a mismatch (`--rpc` another node to
@@ -151,7 +162,7 @@ error: bad arguments, a node that cannot be reached or does not answer within
 ckb-debugger missing or printing something it cannot read. So `test $? = 1`
 asserts a rejection without passing when the node is down. CI runs the CLI against
 live testnet transactions on a clean machine. `--json` for machine output,
-`--mainnet` or `--rpc <url>` for another node (at most 16 requests in flight).
+`--mainnet` or `--rpc <url>` for another node (at most 16 requests in flight per node).
 Your own scripts show as a short code
 hash; name them with `--name <code-hash>=<label>` (repeatable, optionally
 `<code-hash>:<hash-type>=…`), or `profileTransaction(tx, { scriptNames })` from code.
