@@ -8,6 +8,7 @@ import { execSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkConsumer, writeConsumer } from "./consumer-types.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "pack-check-"));
 const app = join(dir, "app");
@@ -38,6 +39,11 @@ console.log("ok: " + ${JSON.stringify(tgz)} + " installs, imports and runs ckb-c
 `,
   );
   process.stdout.write(sh("node check.mjs", app));
+  // The installed types, for a strict consumer without @types/node (types: [], skipLibCheck false).
+  writeConsumer(app);
+  const problems = checkConsumer(app);
+  if (problems.length) throw new Error(`the published types do not check without @types/node:\n  ${problems.join("\n  ")}`);
+  console.log("ok: every entry point type-checks with strict, skipLibCheck false and types: [] (no @types/node)");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

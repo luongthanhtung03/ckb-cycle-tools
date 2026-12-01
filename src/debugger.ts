@@ -18,8 +18,13 @@ import { delimiter, join } from "node:path";
  * ckb-testtool release yet; 1.0.5 is the latest).
  */
 export interface ResolveOptions {
-  env?: NodeJS.ProcessEnv;
-  platform?: NodeJS.Platform;
+  /**
+   * The environment to read (default: process.env). Written structurally, not as
+   * NodeJS.ProcessEnv, so the published types do not need @types/node.
+   */
+  env?: Record<string, string | undefined>;
+  /** A `process.platform` value such as "win32" or "linux" (default: process.platform). */
+  platform?: string;
   exists?: (path: string) => boolean;
 }
 

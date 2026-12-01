@@ -2,6 +2,20 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- Types: the published `.d.ts` files no longer need @types/node. A strict
+  consumer without it (for example TypeScript 7, which no longer loads every
+  `@types` package) got 3 errors, "Cannot find namespace 'NodeJS'", from
+  `bench.d.ts` and `debugger.d.ts`. `ResolveOptions.env` and the `env` that
+  `RunCommand` receives are now `Record<string, string | undefined>`, and
+  `ResolveOptions.platform` is `string`. `process.env` and `process.platform`
+  still fit, and the `env` a `RunCommand` gets can still be passed to
+  `child_process.spawn`. Runtime behaviour is unchanged.
+  `npm test` and `npm run pack:check` now type-check every entry point for a
+  consumer with `strict`, `skipLibCheck: false` and `types: []`.
+
 ## 1.7.0 (2026-12-01)
 
 ### Fixed

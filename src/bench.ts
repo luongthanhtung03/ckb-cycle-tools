@@ -34,8 +34,12 @@ export const BENCH_DEFAULTS = {
   baseline: "base",
 } as const;
 
-/** Runs a shell command; resolves to its exit code. */
-export type RunCommand = (command: string, options: { cwd: string; env: NodeJS.ProcessEnv }) => Promise<number>;
+/**
+ * Runs a shell command; resolves to its exit code. `env` is the full environment
+ * for the command (process.env plus any additions); it is written structurally,
+ * not as NodeJS.ProcessEnv, so the published types do not need @types/node.
+ */
+export type RunCommand = (command: string, options: { cwd: string; env: Record<string, string | undefined> }) => Promise<number>;
 
 export interface BenchOptions {
   /** The project root; every other path resolves against it. Default: the current directory. */
