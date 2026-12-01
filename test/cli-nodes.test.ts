@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { cliNodes, cliRpc, nodesText } from "../src/cli-nodes.js";
+import { cliNodes, cliRpc, cliTimeout, FALLBACK_TIMEOUT_MS, nodesText } from "../src/cli-nodes.js";
 import { planReplay, PUBLIC_RPC_NODES } from "../src/replay.js";
 
 const H = (c: string) => "0x" + c.repeat(64);
@@ -119,5 +119,19 @@ describe("CLI node choice", () => {
     expect(cli).not.toMatch(/PUBLIC_RPC\b/);
     const report = /async function reportCommand[\s\S]*?\n\}/.exec(cli)![0];
     expect(report).toMatch(/values\.rpc && \{ rpcUrl: values\.rpc \}/);
+  });
+});
+
+describe("cliTimeout", () => {
+  it("is 15 s per node over the public nodes when --timeout is not given", () => {
+    expect(cliTimeout({}, {})).toEqual({ timeoutMs: FALLBACK_TIMEOUT_MS });
+    expect(cliTimeout({ mainnet: true }, {})).toEqual({ timeoutMs: 15_000 });
+  });
+  it("keeps an explicit --timeout, with or without --rpc", () => {
+    expect(cliTimeout({}, { timeoutMs: 40_000 })).toEqual({ timeoutMs: 40_000 });
+    expect(cliTimeout({ rpc: "https://example.invalid/" }, { timeoutMs: 5_000 })).toEqual({ timeoutMs: 5_000 });
+  });
+  it("leaves the default wait for --rpc: one node, nothing to fall back to", () => {
+    expect(cliTimeout({ rpc: "https://example.invalid/" }, {})).toEqual({});
   });
 });

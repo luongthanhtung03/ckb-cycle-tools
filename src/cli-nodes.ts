@@ -33,3 +33,16 @@ export function cliRpc(flags: NodeFlags, http: HttpRpcOptions = {}, publicNodes:
 export function nodesText(source: { rpcUrl: string; nodes?: readonly string[] }): string {
   return source.nodes?.length ? source.nodes.join(", ") : source.rpcUrl;
 }
+
+/**
+ * Seconds per node when another public node can take over: the web page's
+ * 15 s. A slow first node then costs 15 s once, not 30. An explicit --timeout,
+ * or --rpc (one node, nothing to fall back to), keeps the given or default wait.
+ */
+export const FALLBACK_TIMEOUT_MS = 15_000;
+
+/** The per-node wait: `explicit` (from --timeout) if given; 15 s over the public nodes; else the default. */
+export function cliTimeout(flags: NodeFlags, explicit: { timeoutMs?: number }): { timeoutMs?: number } {
+  if (explicit.timeoutMs !== undefined || flags.rpc) return explicit;
+  return { timeoutMs: FALLBACK_TIMEOUT_MS };
+}

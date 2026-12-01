@@ -140,9 +140,9 @@ that answered, when more than one did), so a result can be reproduced.
 order, the same ones as CCC's public clients: `https://testnet.ckb.dev/`, then
 `https://testnet.ckbapp.dev/` (with `--mainnet`: `https://mainnet.ckb.dev/`, then
 `https://mainnet.ckbapp.dev/`). A request one node does not answer (unreachable,
-no answer within `--timeout`, an HTTP error, not JSON-RPC) goes to the next, and
-later requests start at the node that answered, so a slow node costs its timeout
-once. An answer is final: a node that says a transaction is unknown or rejected
+no answer within `--timeout`, 15 s here unless you set it, an HTTP error, not
+JSON-RPC) goes to the next, and later requests start at the node that answered,
+so a slow node costs its timeout once. An answer is final: a node that says a transaction is unknown or rejected
 is not asked again elsewhere. `--rpc <url>` asks that one node only, with no
 fallback. This applies to the transaction form, `mock` and `flame`; `report`
 keeps one node (`--rpc`, the config's `rpc`, or the network's `*.ckb.dev` node).

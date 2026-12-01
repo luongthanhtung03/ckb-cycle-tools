@@ -11,7 +11,9 @@ This project follows [semantic versioning](https://semver.org/).
   `mainnet.*` pair with `--mainnet`. A request one node does not answer
   (unreachable, no answer within `--timeout`, an HTTP error, not JSON-RPC)
   goes to the next; an error a node returns, or "transaction not found", is
-  its answer and is not retried elsewhere. Before, the CLI asked
+  its answer and is not retried elsewhere. Over the public nodes each one
+  gets 15 s (the web page's wait) unless `--timeout` is given, so a slow
+  first node costs 15 s, not 30. Before, the CLI asked
   testnet.ckb.dev only, and
   0x206011ca1e3c4c33622525f05f0a5fa7ec0cfa11c4f8c10b4eafa038aed7e860 often
   ended with exit 2 (no answer within 30 s). It now gives 2,671,121, the
@@ -21,8 +23,7 @@ This project follows [semantic versioning](https://semver.org/).
   https://testnet.ckbapp.dev/`), and `--json` has them in `env.nodes`, a new
   optional field of `Profile.env`, set only over the public nodes.
 - Types: the published `.d.ts` files no longer need @types/node. A strict
-  consumer without it (for example TypeScript 7, which no longer loads every
-  `@types` package) got 3 errors, "Cannot find namespace 'NodeJS'", from
+  consumer without it (`types: []`, or no @types/node installed) got 3 errors, "Cannot find namespace 'NodeJS'", from
   `bench.d.ts` and `debugger.d.ts`. `ResolveOptions.env` and the `env` that
   `RunCommand` receives are now `Record<string, string | undefined>`, and
   `ResolveOptions.platform` is `string`. `process.env` and `process.platform`

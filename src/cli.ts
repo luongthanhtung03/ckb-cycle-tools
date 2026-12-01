@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { diffFailed, diffReports, formatMarkdown, formatText, termLine, termLines, type CycleReport } from "./diff.js";
 import { buildMockTransaction, mockFromTransaction } from "./mock.js";
-import { cliNodes, cliRpc, nodesText } from "./cli-nodes.js";
+import { cliNodes, cliRpc, cliTimeout, nodesText } from "./cli-nodes.js";
 import { flameTree, foldedTotal, formatFolded, functionCosts, renderFlameSvg } from "./flame.js";
 import { flameTransaction, mapTooLarge, MAX_LINKER_MAP, parseNames, profileTransaction, readTransactionJson, type FlameChild, type Profile } from "./profile.js";
 import { sumLines } from "./replay.js";
@@ -49,7 +49,8 @@ the cycles each group cost.
                not answer goes to the next. The last line names the node(s) that
                answered. report keeps one node: --rpc, the config's "rpc", or
                the network's ckb.dev node
-  --timeout    seconds to wait for each RPC answer, per node (default 30)
+  --timeout    seconds to wait for each RPC answer, per node (default 30;
+               15 over the public nodes, where the next one can take over)
   --name       a label for your own script, shown instead of its code hash;
                repeat for several. Without :<hash-type> it applies to all of them
 
@@ -292,7 +293,7 @@ async function mockCommand(args: string[]): Promise<number> {
     console.log(USAGE);
     return 2;
   }
-  const rpc = cliRpc(values, timeoutOf(values.timeout));
+  const rpc = cliRpc(values, cliTimeout(values, timeoutOf(values.timeout)));
   const mock = values.file
     ? await mockFromTransaction(rpc, readTransactionJson(await readFile(values.file, "utf8")))
     : (await buildMockTransaction(rpc, hash)).mock;
@@ -433,7 +434,7 @@ async function flameCommand(args: string[]): Promise<number> {
     ...(values.mainnet && { network: "mainnet" as const }),
     // Without --rpc, the public nodes of the network in order; --rpc is that node only.
     ...cliNodes(values),
-    ...timeoutOf(values.timeout),
+    ...cliTimeout(values, timeoutOf(values.timeout)),
     ...(values.debugger && { debuggerPath: values.debugger }),
     scriptNames: parseNames(values.name ?? []),
     bins: parseBins(values.bin ?? []),
@@ -574,7 +575,7 @@ async function main(): Promise<number> {
     ...(values.mainnet && { network: "mainnet" as const }),
     // Without --rpc, the public nodes of the network in order; --rpc is that node only.
     ...cliNodes(values),
-    ...timeoutOf(values.timeout),
+    ...cliTimeout(values, timeoutOf(values.timeout)),
     ...(values.debugger && { debuggerPath: values.debugger }),
     scriptNames: parseNames(values.name ?? []),
   });
