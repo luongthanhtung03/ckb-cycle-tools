@@ -15,7 +15,7 @@ Cycle measurement for CKB on-chain scripts.
 | w/c 2 Nov | ✅ v1.2.0 (5 Nov): scripts that spawn other scripts; ✅ v1.3.0 (7 Nov): result-change gates, reproducibility manifest |
 | w/c 16 Nov | ✅ v1.4.0 (19 Nov): each spawned script profiled on its own (`--vm-id`, ckb-debugger 1.1.2), in the CLI, the PR diff and the web page |
 | w/c 23 Nov | ✅ v1.5.0 (24 Nov): named frames for stripped deployed binaries, from a linker map (`flame --map`) or the binary's own `.symtab`; ✅ v1.6.0 (24 Nov): `ckb-cycles bench`, cargo-bench style baselines for ckb-script-templates projects; linker maps in `report`; v1.6.1: `<command> --help` for every command, docs checked against 1.6.0, clearer note on a spawned server's own exit code |
-| w/c 30 Nov | v1.7.0: `fallbackRpc` and `PUBLIC_RPC_NODES`, a replay that moves to the next public node when one does not answer (`planReplay` `rpcUrls`); the web demo asks testnet.ckbapp.dev first (inspect plus per-group cycles on a large transaction: about 100 s to 6.5 s) |
+| w/c 30 Nov | ✅ v1.7.0 (1 Dec): `fallbackRpc` and `PUBLIC_RPC_NODES`, a replay that moves to the next public node when one does not answer (`planReplay` `rpcUrls`); the web demo asks testnet.ckbapp.dev first (inspect plus per-group cycles on a large transaction: about 100 s to 6.5 s) |
 
 ## The problem
 
