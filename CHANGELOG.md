@@ -2,7 +2,7 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 1.7.0 (2026-12-01)
 
 ### Fixed
 - Web demo: "per-group cycles" now tries the public testnet nodes one after the
