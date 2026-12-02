@@ -161,7 +161,7 @@ exit code, and a run that prints more than 64 MB is an error, never parsed.
 Exit codes: **0** every script accepts (and the sum matches the node's); **1** a
 script rejects, or the sum differs from the node's; **2** a usage or environment
 error: bad arguments, a node that cannot be reached or does not answer within
-`--timeout` (default 30 s), a transaction the node does not have (or rejected),
+`--timeout` (default 30 s; 15 s per node over the public nodes), a transaction the node does not have (or rejected),
 ckb-debugger missing or printing something it cannot read. So `test $? = 1`
 asserts a rejection without passing when the node is down. CI runs the CLI against
 live testnet transactions on a clean machine. `--json` for machine output,
@@ -186,6 +186,13 @@ cycles, share and logs, and whether the total matches the node. It gives the
 same numbers as the native ckb-debugger: 15,675,038 (counter), 2,607,561 (Type
 ID deploy) and 1,787,335 (a 2023, VM v1 transaction), and `test/wasm.test.ts`
 checks that offline on recorded transactions.
+
+The page asks the public testnet nodes in its own order, testnet.ckbapp.dev
+first (it answers large transactions in 1 to 2 s), then testnet.ckb.dev, 15 s
+per node, for both the inspect step and the replay, and lists the nodes that
+answered. `?rpc=https://…` asks one testnet node of your choice instead, with no
+fallback; anything that is not https is ignored, and the page says so. (The CLI
+and `PUBLIC_RPC_NODES` keep testnet.ckb.dev first.)
 
 A group whose script spawns others is split by script, as `flame` does: under
 the group's row, the spawning script's own profiled frames (vm 0) and each
