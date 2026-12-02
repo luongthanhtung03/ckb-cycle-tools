@@ -57,7 +57,10 @@ ckb-cycles <tx hash>             # or without installing: npx -p ckb-cycle-tools
 later). It drives `ckb-debugger`, found in this order: `--debugger <path>`, the
 `CKB_DEBUGGER_PATH` environment variable, PATH (a real executable, never a `.cmd`
 shim), then offckb's tools directory on Windows. `ckb-cycles --help` (or
-`ckb-cycles <command> --help`) lists every command and option.
+`ckb-cycles <command> --help`) lists every command and option. The library's
+entry points (`ckb-cycle-tools` and its subpaths `/replay`, `/analyze`,
+`/flame`, `/children`, `/wasm`), and which modules are internal, are in
+[docs/API.md](docs/API.md).
 
 ## Try it
 
