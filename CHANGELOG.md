@@ -2,11 +2,11 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 1.8.0 (2026-12-09)
 
 ### Added
 - `ckb-cycles --version` prints the package's name and version
-  (`ckb-cycle-tools 1.7.1`). Before, it was "Unknown option '--version'".
+  (`ckb-cycle-tools 1.8.0`). Before, it was "Unknown option '--version'".
 - The transaction form, `flame` and `report` say on stderr which ckb-debugger
   ran, with its path and how it was found: `using ckb-debugger 1.1.1 at
   C:\Users\…\offckb-nodejs\Data\tools\ckb-debugger.exe (offckb's copy)`. The
