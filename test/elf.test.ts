@@ -74,8 +74,9 @@ describe("demangle", () => {
   });
 
   it("leaves what it does not follow as it is", () => {
-    const impl = "_RNvMs0_NtCsbaiYuaNGxW8_11buddy_alloc10fast_allocNtB5_9FastAlloc3new";
-    expect(demangle(impl)).toBe(impl);
+    // v0 names in full (impls, generics, closures) are in demangle.test.ts.
+    expect(demangle("_RNvMs0_NtCsbaiYuaNGxW8_11buddy_alloc10fast_allocNtB5_9FastAlloc3new")).toBe("<buddy_alloc::fast_alloc::FastAlloc>::new");
+    expect(demangle("_RNvC1a")).toBe("_RNvC1a");
     expect(demangle("_start")).toBe("_start");
     expect(demangle("_ZN3foo")).toBe("_ZN3foo");
     expect(demangle("_ZN11a$u110000$bE")).toBe("_ZN11a$u110000$bE");

@@ -12,6 +12,8 @@
  * functions but named `func_0x…`; flameTransaction names them from that table.
  */
 
+import { demangle } from "./elf.js";
+
 /** Stack (frames joined by `;`, outermost first) → cycles. */
 export type Folded = Map<string, bigint>;
 
@@ -28,13 +30,16 @@ export const asciiFrame = (name: string): string => name.replace(/\u037e/g, ";")
 /**
  * `E:\…\src\main.rs:session_lock::lock_hash` → `session_lock::lock_hash`. The
  * path ends at the first `.<ext>:`; `??:func_0x114e4` (no symbols) keeps its
- * address. A U+037E in the name is read as `;` (asciiFrame).
+ * address. A U+037E in the name is read as `;` (asciiFrame). A name ckb-debugger
+ * left mangled (it does not demangle Rust v0 names with generics, impls or
+ * closures: `_RINvCs…_12session_lock4each…`) is demangled here (elf.ts), so a
+ * function has one name whichever way it was found.
  */
 export function frameName(frame: string): string {
   const f = asciiFrame(frame.trim());
-  if (f.startsWith("??:")) return f.slice(3);
+  if (f.startsWith("??:")) return demangle(f.slice(3));
   const m = /^.*?\.[A-Za-z0-9]+:(.+)$/.exec(f);
-  return m ? m[1] : f;
+  return demangle(m ? m[1] : f);
 }
 
 /**

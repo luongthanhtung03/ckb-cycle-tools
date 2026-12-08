@@ -341,6 +341,13 @@ The profile covers the instructions the script ran; the difference (1,812 cycles
 here) is what the VM charges outside instructions, such as loading the binary and
 the bytes each syscall copies, counted by the node but in no frame.
 
+Rust names are printed as `rustc-demangle` prints them without crate hashes
+(`{:#}`): a v0 name (`_R…`, rustc's default since 1.9x) that ckb-debugger
+leaves mangled, such as a generic helper or a closure, reads
+`session_lock::each::<u64, session_lock::run::{closure#3}, session_lock::run::{closure#4}>`
+or `<core::option::Option<u64>>::filter::<session_lock::run::{closure#0}>`.
+A name it cannot read is kept as it is.
+
 **A script that spawns another** (CKB2023 `spawn`): its group's cycles include
 every script it spawned, as on the node, and the CLI and report say how many it
 spawned. The group's own profile is the spawning script's: `--bin` replaces only
@@ -448,12 +455,12 @@ What to keep in mind:
   build you reproduced byte for byte.
 - lld writes symbol names already demangled, including trait impls
   (`<buddy_alloc::non_threadsafe_alloc::NonThreadsafeAlloc as
-  core::alloc::global::GlobalAlloc>::dealloc`), where `--bin` shows some such
-  functions by their mangled symbol. So a function can have a different name
-  with `--map` than with `--bin`: compare functions (`diff`) only between
-  profiles named the same way. GNU ld lists only global symbols; local
-  functions are named from `-ffunction-sections` section names (`.text.<fn>`),
-  which Rust uses by default.
+  core::alloc::global::GlobalAlloc>::dealloc`); with `--bin` this tool
+  demangles them the same way, so on the repo's spawn test project both give
+  the same function list. Two demanglers can still differ in detail: compare
+  functions (`diff`) between profiles named the same way. GNU ld lists only
+  global symbols; local functions are named from `-ffunction-sections`
+  section names (`.text.<fn>`), which Rust uses by default.
 - A `--bin` for the same hash wins, and the map is ignored with a note. A
   binary that already has a symbol table needs no map: ckb-debugger opens its
   frames from its own symbols. A `--map` whose hash is no profiled script's
@@ -674,8 +681,9 @@ symbol table is named from it (`ownSymbols`) and told no map is needed, and a
 `symbols` build on the same binary wins, with a note (`mapNote`). The report
 records `map` on each group and spawned script it named, as the config gives
 the path, and the terminal report says the map is not checked against the
-code. lld writes some names demangled that a symbols build keeps mangled, so
-compare functions in `diff` between reports named the same way.
+code. lld writes names demangled; a symbols build's are demangled by this
+tool in the same form, but compare functions in `diff` between reports named
+the same way.
 
 ### From ckb-testtool tests (ckb-script-templates projects)
 

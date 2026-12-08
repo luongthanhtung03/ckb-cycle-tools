@@ -28,6 +28,25 @@ describe("frameName", () => {
   it("keeps the address of a frame without symbols", () => {
     expect(frameName("??:func_0x114e4")).toBe("func_0x114e4");
   });
+
+  it("demangles a Rust v0 name ckb-debugger left mangled (session lock, 8 Dec)", () => {
+    expect(frameName(String.raw`E:\w\session-lock\src\main.rs:_RNCNvCs4G3ZgW4C6uG_12session_lock11return_modes2_0B3_`)).toBe(
+      "session_lock::return_mode::{closure#4}",
+    );
+    expect(frameName("??:_RINvCs4G3ZgW4C6uG_12session_lock4eachyNCNvB2_3runs1_0NCBC_s2_0EB2_")).toBe(
+      "session_lock::each::<u64, session_lock::run::{closure#3}, session_lock::run::{closure#4}>",
+    );
+    // The `; ` in `[u8; 32]` stays inside the frame when the stack is split again.
+    const f = parseFolded(
+      "_start;__ckb_std_main;_RINvCs4G3ZgW4C6uG_12session_lock4eachAhj20_NCNvB2_3runs5_0NCBH_s6_0EB2_;session_lock::lock_hash 2245\n",
+    );
+    expect(splitStack([...f.keys()][0])).toEqual([
+      "_start",
+      "__ckb_std_main",
+      "session_lock::each::<[u8; 32], session_lock::run::{closure#7}, session_lock::run::{closure#8}>",
+      "session_lock::lock_hash",
+    ]);
+  });
 });
 
 describe("splitStack", () => {

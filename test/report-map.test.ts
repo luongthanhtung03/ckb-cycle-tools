@@ -252,17 +252,16 @@ describe.skipIf(!debugger112)("report with linker maps, ckb-debugger 1.1.2", { t
     // The stripped binary ran: the group's cycles, and what its profile covers, are the same.
     expect(m).toMatchObject({ cycles: 761_957, spawned: 1, map: "parent.map", profiled: b.profiled });
     expect(m.functions![0].name).toBe("spawn_parent::parent_work");
-    // The same frames, so the same costliest functions; lld writes some names demangled where the
-    // build's symbol table keeps the mangled symbol (README), so further down a name can differ.
-    expect(m.functions!.slice(0, 3)).toEqual(b.functions!.slice(0, 3));
-    expect(b.functions!.some((f) => f.name.startsWith("_RNv"))).toBe(true);
-    expect(m.functions!.some((f) => f.name.startsWith("_RNv"))).toBe(false);
+    // The same frames, so the same functions; the names agree too, now that this tool demangles
+    // the v0 names the build's symbol table keeps (lld writes them demangled).
+    expect(m.functions).toEqual(b.functions);
+    expect([...b.functions!, ...m.functions!].some((f) => f.name.startsWith("_R"))).toBe(false);
     const [mc] = m.children!;
     expect(mc).toMatchObject({ vm: 1, map: "child.map", result: 0, profiled: b.children![0].profiled });
     expect(mc.functions![0]).toEqual({ name: "spawn_child::child_work", self: 606_720, total: 606_720 });
-    expect(mc.functions!.slice(0, 3)).toEqual(b.children![0].functions!.slice(0, 3));
+    expect(mc.functions).toEqual(b.children![0].functions);
     expect([...m.functions!, ...mc.functions!].some((f) => f.name.startsWith("func_0x"))).toBe(false);
-    // So a diff between the two finds no cycle changed (only names lld demangled can differ).
+    // So a diff between the two finds no cycle changed.
     const [row] = diffReports(built, mapped).rows;
     expect(row).toMatchObject({ kind: "same", delta: 0 });
     expect(row.functionsWarning).toBeUndefined();

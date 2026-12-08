@@ -21,7 +21,8 @@ The subpath entries are what the web demo uses in the browser. The CLI is the
 `ckb-cycles` command (package.json `bin`).
 
 Internal, not importable: `src/cli.ts` (the command), `src/cli-nodes.ts` (which
-node(s) a command asks), `src/elf.ts` (ELF symbol reading), and any name a
+node(s) a command asks), `src/elf.ts` (ELF symbol reading, Rust demangling),
+`src/demangle.ts` (Rust v0 symbol names), and any name a
 module exports that no entry point above re-exports (for example `confine` and
 `termLine`). They can change in any release.
 
@@ -258,7 +259,8 @@ ckb-debugger: what the web page's inspect step shows), `groupScripts(inputs, out
 Types: `ScriptGroup`, `TxAnalysis`.
 
 **`ckb-cycle-tools/flame`**: `parseFolded`, `formatFolded`, `foldedTotal`,
-`frameName`, `splitStack`, `functionCosts` (`FunctionCost`: self and total
+`frameName` (drops the source path; demangles a Rust name ckb-debugger left
+mangled), `splitStack`, `functionCosts` (`FunctionCost`: self and total
 cycles per function), `flameTree` (`FlameNode`), `renderFlameSvg`,
 `profiledCycles`, `spawnedScripts`, `spawnTree` (`SpawnedVm`),
 `profilesChildren(version)`, `CHILD_PROFILE_DEBUGGER` ("1.1.2"). Type

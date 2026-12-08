@@ -8,6 +8,8 @@
  * and another new. Plain TypeScript with no Node built-ins, like flame.ts.
  */
 
+import { demangleV0 } from "./demangle.js";
+
 /** `__text_start`, `__init_array_end`, `_etext`, `_stext`, `end` and the like: labels, not functions. */
 export const LINKER_MARKER = /^(__\w*_(start|end)|_?_?(etext|edata|end|stext|ftext)|__executable_start|__ehdr_start|__global_pointer\$)$/;
 
@@ -67,10 +69,10 @@ export function elfFunctionNames(elf: Uint8Array): Map<bigint, string> {
 }
 
 /**
- * A Rust symbol name as `crate::module::function`, for the plain paths a
- * symbol table mostly holds: legacy (`_ZN…E`, hash dropped) and v0 (`_R…`).
- * Anything it does not follow (generics, trait impls) comes back unchanged:
- * still a stable name, only a less readable one.
+ * A Rust symbol name as `crate::module::function`: legacy (`_ZN…E`, hash
+ * dropped) and v0 (`_R…`, in full: generics, impls, closures, back-references;
+ * see demangle.ts). A name it cannot read comes back unchanged: still a stable
+ * name, only a less readable one.
  */
 export function demangle(name: string): string {
   if (name.startsWith("_ZN")) return demangleLegacy(name) ?? name;
@@ -128,54 +130,6 @@ function unescapeLegacy(part: string): string | undefined {
     }
   }
   return out;
-}
-
-function demangleV0(name: string): string | undefined {
-  let i = 2;
-  const peek = () => name[i];
-  // `s<base62>_`: a disambiguator, not part of the name.
-  const skipDisambiguator = () => {
-    if (peek() !== "s") return true;
-    const end = name.indexOf("_", i);
-    if (end < 0) return false;
-    i = end + 1;
-    return true;
-  };
-  const ident = (): string | undefined => {
-    if (!skipDisambiguator()) return undefined;
-    if (peek() === "u") return undefined; // punycode: leave it to a real demangler
-    const m = /^\d+/.exec(name.slice(i));
-    if (!m) return undefined;
-    const len = Number(m[0]);
-    i += m[0].length;
-    if (peek() === "_") i++;
-    if (i + len > name.length) return undefined;
-    const s = name.slice(i, i + len);
-    i += len;
-    return s;
-  };
-  const path = (depth: number): string | undefined => {
-    if (depth > 64) return undefined;
-    const tag = name[i++];
-    if (tag === "C") return ident();
-    if (tag === "N") {
-      const ns = name[i++];
-      const parent = path(depth + 1);
-      if (parent === undefined) return undefined;
-      const id = ident();
-      if (id === undefined) return undefined;
-      if (ns === "C") return `${parent}::{closure}`;
-      if (ns >= "A" && ns <= "Z") return `${parent}::{${id || "shim"}}`;
-      return `${parent}::${id}`;
-    }
-    return undefined;
-  };
-  if (/^\d/.test(name.slice(i))) return undefined; // an encoding version this does not know
-  const p = path(0);
-  if (p === undefined) return undefined;
-  // What may follow the path: an instantiating crate, or a suffix LLVM added.
-  const rest = name.slice(i);
-  return rest === "" || rest.startsWith("C") || rest.startsWith(".") ? p : undefined;
 }
 
 /**

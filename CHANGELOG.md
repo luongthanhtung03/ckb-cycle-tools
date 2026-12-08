@@ -2,6 +2,35 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- Rust v0 symbol names (`_R…`, rustc's default mangling since 1.9x) are now
+  demangled in full: generic arguments, inherent and trait impls, trait
+  definitions, closures and shims, back-references, every type (references,
+  pointers, arrays, slices, tuples, function pointers with their ABI, `dyn`
+  with associated types and `for<'a>` binders), const generics of every kind,
+  Punycode identifiers. The output is rustc-demangle's without crate hashes
+  (`{:#}`). Before, only plain paths were read and anything else kept its
+  mangled name: in `flame` on the deadline session lock,
+  `_RINvCs4G3ZgW4C6uG_12session_lock4eachyNCNvB2_3runs1_0NCBC_s2_0EB2_` now reads
+  `session_lock::each::<u64, session_lock::run::{closure#3}, session_lock::run::{closure#4}>`.
+  It applies to the names ckb-debugger's profiler leaves mangled (`frameName`,
+  so `flame`, `report`'s functions and the web page) and to those read from
+  an ELF symbol table. Checked against rustc-demangle 0.1.28 on every v0
+  symbol in Rust 1.99's core, alloc, std and proc_macro, and on 191,357
+  mutated symbols (a sample is in `test/fixtures/demangle-v0.tsv`). A name it
+  cannot read, past 4,096 characters, nested deeper than 200 levels or
+  printing longer than 16,384 characters is kept as it is. An LLVM suffix
+  (`.llvm.123`) is dropped, as before. A closure is now `{closure#N}`
+  (rustc-demangle's form), where the old reader printed `{closure}` for the
+  few it read. Function names in a report written before this release can
+  differ from a new one's for such functions: `diff` shows them as removed and
+  added.
+  With `--bin` (or a `symbols` build), the names now match the ones lld
+  writes in a linker map: on the repo's spawn test project, `report` with
+  maps and with unstripped builds records the same function list.
+
 ## 1.7.1 (2026-12-01)
 
 ### Fixed
