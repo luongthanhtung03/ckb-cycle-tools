@@ -62,6 +62,14 @@ describe("usage text", () => {
     expect(r.stderr).toBe("");
   }, 60_000);
 
+  it("ckb-cycles --version prints the package's name and version", () => {
+    const r = cli("--version");
+    const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toBe(`ckb-cycle-tools ${pkg.version}`);
+    expect(r.stderr).toBe("");
+  }, 60_000);
+
   it("ckb-cycles --help still prints it, and a bad option is still an error", () => {
     expect(cli("--help").status).toBe(0);
     const r = cli("flame", "--nope");

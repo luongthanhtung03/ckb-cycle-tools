@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { cliNodes, cliRpc, cliTimeout, FALLBACK_TIMEOUT_MS, nodesText } from "../src/cli-nodes.js";
-import { planReplay, PUBLIC_RPC_NODES } from "../src/replay.js";
+import { cliNodes, cliRpc, cliTimeout, FALLBACK_TIMEOUT_MS, nodesText, vmText } from "../src/cli-nodes.js";
+import { planReplay, PUBLIC_RPC_NODES, TYPE_ID_CODE_HASH } from "../src/replay.js";
 
 const H = (c: string) => "0x" + c.repeat(64);
 
@@ -133,5 +133,26 @@ describe("cliTimeout", () => {
   });
   it("leaves the default wait for --rpc: one node, nothing to fall back to", () => {
     expect(cliTimeout({ rpc: "https://example.invalid/" }, {})).toEqual({});
+  });
+});
+
+describe("vmText", () => {
+  const g = (hashType: string, codeHash = H("1")) => ({ hashType, codeHash });
+  it("names the VM of the groups that ran, not of type scripts that did not (deadline session lock, 8 Dec)", () => {
+    // Only data2 lock groups: their VM is fixed by the hash type, whatever the epoch.
+    expect(vmText([g("data2"), g("data2")], 2, TYPE_ID_CODE_HASH)).toBe("CKB-VM v2 (hash_type data2)");
+    expect(vmText([g("data2")], 1, TYPE_ID_CODE_HASH)).toBe("CKB-VM v2 (hash_type data2)");
+    expect(vmText([g("type")], 2, TYPE_ID_CODE_HASH)).toBe("CKB-VM v2 (hash_type type)");
+  });
+  it("lists each version with its hash types, lowest version first", () => {
+    expect(vmText([g("data2"), g("type")], 2, TYPE_ID_CODE_HASH)).toBe("CKB-VM v2 (hash_type type, data2)");
+    expect(vmText([g("data2"), g("type"), g("data")], 1, TYPE_ID_CODE_HASH)).toBe(
+      "CKB-VM v0 (hash_type data), v1 (hash_type type), v2 (hash_type data2)",
+    );
+  });
+  it("leaves out Type ID, which runs in no VM", () => {
+    expect(vmText([g("type", TYPE_ID_CODE_HASH), g("data1")], 2, TYPE_ID_CODE_HASH)).toBe("CKB-VM v1 (hash_type data1)");
+    expect(vmText([g("type", TYPE_ID_CODE_HASH)], 2, TYPE_ID_CODE_HASH)).toBe("CKB-VM v2 (hash_type type)");
+    expect(vmText([], 0, TYPE_ID_CODE_HASH)).toBe("CKB-VM v0 (hash_type type)");
   });
 });

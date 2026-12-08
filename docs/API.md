@@ -29,7 +29,11 @@ module exports that no entry point above re-exports (for example `confine` and
 ## CLI: `ckb-cycles`
 
 `ckb-cycles --help` lists every command and option; `ckb-cycles <command> --help`
-shows one command. The README has a section for each.
+shows one command; `ckb-cycles --version` prints the package's name and version.
+The README has a section for each. The transaction form, `flame` and `report`
+print on stderr which ckb-debugger ran: its version, path and how it was found
+(`--debugger`, `CKB_DEBUGGER_PATH`, PATH or offckb's copy; the first match of
+`resolveDebugger`'s order, not the newest).
 
 | Command | Does |
 |---|---|

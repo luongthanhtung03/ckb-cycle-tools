@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { parseArgs } from "node:util";
 import { diffFailed, diffReports, formatMarkdown, formatText, termLine, termLines, type CycleReport } from "./diff.js";
 import { buildMockTransaction, mockFromTransaction } from "./mock.js";
-import { cliNodes, cliRpc, cliTimeout, nodesText } from "./cli-nodes.js";
-import { flameTree, foldedTotal, formatFolded, functionCosts, renderFlameSvg } from "./flame.js";
+import { cliNodes, cliRpc, cliTimeout, nodesText, vmText } from "./cli-nodes.js";
+import { checkDebuggerPath, findDebugger } from "./debugger.js";
+import { toolIdentity } from "./manifest.js";
+import { CHILD_PROFILE_DEBUGGER, flameTree, foldedTotal, formatFolded, functionCosts, profilesChildren, renderFlameSvg } from "./flame.js";
 import { flameTransaction, mapTooLarge, MAX_LINKER_MAP, parseNames, profileTransaction, readTransactionJson, type FlameChild, type Profile } from "./profile.js";
-import { sumLines } from "./replay.js";
+import { selectorFor, sumLines, TYPE_ID_CODE_HASH } from "./replay.js";
 import { serverExit, SERVER_EXIT_NOTE } from "./children.js";
 import { formatReport, runReport } from "./report.js";
 import { formatScan, scanTestMocks } from "./scan.js";
@@ -33,6 +35,7 @@ const USAGE = `usage: ckb-cycles <tx-hash> [--mainnet] [--rpc <url>] [--timeout 
                   [--bin <code-hash>=<elf> ...] [--map <code-hash>=<linker map> ...] [--top <n>]
                   [--mainnet] [--rpc <url>] [--timeout <s>] [--debugger <path>]
                   [--name <code-hash>[:<hash-type>]=<label> ...]
+       ckb-cycles --version
 
 Replays a CKB transaction in ckb-debugger, one run per script group, and prints
 the cycles each group cost.
@@ -147,6 +150,31 @@ Exit codes: 0 every script accepts (and the sum matches the node's)
 const fmt = (n: bigint) => n.toLocaleString("en-US");
 const short = (h: string, n = 6) => (h.length > 2 * n + 2 ? `${h.slice(0, n + 2)}…${h.slice(-n)}` : h);
 
+/** A path as printed: one separator style (the platform's), so `E:/a` given and `E:\b` joined do not mix on Windows. */
+const shownPath = (p: string) => normalize(p);
+
+const SOURCES = { CKB_DEBUGGER_PATH: "from CKB_DEBUGGER_PATH", PATH: "found on PATH", offckb: "offckb's copy" } as const;
+
+/**
+ * Which ckb-debugger a command runs, for a stderr line: the --debugger path,
+ * else the first match of the search (debugger.ts). Undefined when there is
+ * none: the command then fails as it always did, with what it searched.
+ */
+function debuggerChoice(flag: string | undefined): string | undefined {
+  try {
+    if (flag) return `${termLine(shownPath(checkDebuggerPath(flag)))} (--debugger)`;
+    const { path, source } = findDebugger();
+    return `${termLine(shownPath(path))} (${SOURCES[source]})`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `using ckb-debugger 1.1.2 at <path> (found on PATH)` on stderr. */
+function sayDebugger(version: string, choice: string | undefined): void {
+  if (choice) console.error(`using ${termLine(version)} at ${choice}`);
+}
+
 function table(p: Profile): string {
   const total = p.measuredCycles || 1n;
   const rows = p.groups.map((g) => [
@@ -171,7 +199,7 @@ function table(p: Profile): string {
   } else if (p.status === "committed") {
     out.push("reported by node          not recorded by this node (try another with --rpc)");
   }
-  out.push(`${termLine(p.env.debugger)} · CKB-VM v${p.env.scriptVersion} for type scripts · ${p.env.network} · ${nodesText(p.env)}`);
+  out.push(`${termLine(p.env.debugger)} · ${vmText(p.groups, p.env.scriptVersion, TYPE_ID_CODE_HASH)} · ${p.env.network} · ${nodesText(p.env)}`);
   for (const g of p.groups.filter((g) => g.error)) out.push("", `${g.selector} stopped: ${termLine(g.error!)}`);
   for (const g of p.groups.filter((g) => g.logs.length)) {
     out.push("", `${g.selector} logged:`, ...g.logs.map((l) => `  ${termLine(l)}`));
@@ -218,6 +246,7 @@ async function reportCommand(args: string[]): Promise<number> {
     onScenario: (s) => console.error(`${s.error ? "✗" : "·"} ${termLine(s.name)}`),
   });
   const { errors, notices, ...data } = report;
+  if (data.debugger) sayDebugger(data.debugger, debuggerChoice(values.debugger));
   // The errors go in the JSON too: a gated diff fails on them, so a CI step that
   // ignores this exit code (the Action's `|| true`) still gets the verdict.
   if (values.json) await writeFile(values.json, toJson({ ...data, ...(errors.length && { errors }) }) + "\n");
@@ -446,7 +475,7 @@ async function flameCommand(args: string[]): Promise<number> {
     console.error("error: no script group to profile (check --script)");
     return 2;
   }
-  const dir = values.out ?? "flame";
+  const dir = shownPath(values.out ?? "flame");
   await mkdir(dir, { recursive: true });
   const out: string[] = [`tx ${plan.hash}  (${plan.status})`, ""];
   let bad = false;
@@ -458,7 +487,7 @@ async function flameCommand(args: string[]): Promise<number> {
       // Same cycles and the same verdict, and neither run stopped by the VM: two stopped
       // runs both report 0 cycles, which proves nothing (review, 27 Oct).
       const same = g.deployedCycles === g.cycles && g.deployedResult === g.result && !g.error && !g.deployedError;
-      out.push(`  --bin ${termLine(g.bin)}: ${same ? "same cycles as the deployed binary" : `✗ ${fmt(g.deployedCycles ?? 0n)} cycles, result ${g.deployedError ? "vm error" : g.deployedResult} with the deployed binary: this build is not that code`}`);
+      out.push(`  --bin ${termLine(shownPath(g.bin))}: ${same ? "same cycles as the deployed binary" : `✗ ${fmt(g.deployedCycles ?? 0n)} cycles, result ${g.deployedError ? "vm error" : g.deployedResult} with the deployed binary: this build is not that code`}`);
       bad ||= !same;
     }
     if (g.map) out.push(`  ${mapNamesNote(g.map)}`);
@@ -491,14 +520,22 @@ async function flameCommand(args: string[]): Promise<number> {
   }
   for (const n of notes ?? []) out.push(termLine(n));
   if (notes?.length) out.push("");
-  out.push(`${termLine(version)} · CKB-VM v${plan.scriptVersion} for type scripts · ${plan.network} · ${nodesText(plan)}`);
+  const ran = new Set(groups.map((g) => g.selector));
+  out.push(`${termLine(version)} · ${vmText(plan.groups.filter((g) => ran.has(selectorFor(g))), plan.scriptVersion, TYPE_ID_CODE_HASH)} · ${plan.network} · ${nodesText(plan)}`);
+  sayDebugger(version, debuggerChoice(values.debugger));
+  if (/\d+\.\d+\.\d+/.test(version) && !profilesChildren(version)) {
+    console.error(
+      `note: ${termLine(version)} is older than ${CHILD_PROFILE_DEBUGGER}, which flame needs to profile spawned scripts on their own and to use --map; ` +
+        `point CKB_DEBUGGER_PATH or --debugger at ckb-debugger ${CHILD_PROFILE_DEBUGGER} or later`,
+    );
+  }
   console.log(out.join("\n"));
   return bad || groups.some((g) => g.result !== 0) ? 1 : 0;
 }
 
 /** Said wherever a map named the frames: nothing ties a map to the code it claims to describe. */
 const mapNamesNote = (map: string) =>
-  `names from ${termLine(map)} (the deployed binary ran): the map is not checked against the code; frames sit where the map says`;
+  `names from ${termLine(shownPath(map))} (the deployed binary ran): the map is not checked against the code; frames sit where the map says`;
 
 /** Said where frames were named from the deployed binary's own symbol table (no --bin or --map needed). */
 const OWN_SYMBOLS_NOTE = "names from the deployed binary's own symbol table (it ran; only DWARF is stripped)";
@@ -531,6 +568,11 @@ const COMMANDS = ["report", "diff", "mock", "flame", "scan", "bench"];
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2);
+  if (command === "--version" && !rest.length) {
+    const { name, version } = await toolIdentity();
+    console.log(`${name} ${version}`);
+    return 0;
+  }
   // `ckb-cycles <command> --help` (or -h) prints the usage, as `ckb-cycles --help` does,
   // instead of failing on an unknown option. Arguments after `--` are positionals.
   const own = rest.indexOf("--") === -1 ? rest : rest.slice(0, rest.indexOf("--"));
@@ -580,6 +622,7 @@ async function main(): Promise<number> {
     scriptNames: parseNames(values.name ?? []),
   });
 
+  sayDebugger(p.env.debugger, debuggerChoice(values.debugger));
   if (values.json) {
     console.log(JSON.stringify(p, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2));
   } else {

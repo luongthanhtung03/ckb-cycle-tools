@@ -46,3 +46,30 @@ export function cliTimeout(flags: NodeFlags, explicit: { timeoutMs?: number }): 
   if (explicit.timeoutMs !== undefined || flags.rpc) return explicit;
   return { timeoutMs: FALLBACK_TIMEOUT_MS };
 }
+
+/** The VM a `data`, `data1` or `data2` script runs on: its hash type names it, whatever the epoch. */
+const DATA_VM: Record<string, number> = { data: 0, data1: 1, data2: 2 };
+
+/**
+ * The CKB-VM part of the source line, from the groups that ran: each version
+ * with the hash types that ran on it, `CKB-VM v2 (hash_type data2)` or
+ * `CKB-VM v1 (hash_type type), v2 (hash_type data2)`. A `type` script runs on the version of its
+ * block's epoch (`scriptVersion`); `data*` scripts name theirs. Type ID (the
+ * node's built-in check, no VM) is left out; with nothing else run, it is the
+ * version a `type` script would have had.
+ */
+export function vmText(groups: readonly { hashType: string; codeHash: string }[], scriptVersion: number, typeIdCodeHash: string): string {
+  const byVersion = new Map<number, Set<string>>();
+  for (const g of groups) {
+    if (g.hashType === "type" && g.codeHash.toLowerCase() === typeIdCodeHash) continue;
+    const v = g.hashType === "type" ? scriptVersion : DATA_VM[g.hashType];
+    if (v === undefined) continue;
+    byVersion.set(v, (byVersion.get(v) ?? new Set()).add(g.hashType));
+  }
+  if (!byVersion.size) return `CKB-VM v${scriptVersion} (hash_type type)`;
+  const order = ["type", "data", "data1", "data2"];
+  const parts = [...byVersion.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([v, types]) => `v${v} (hash_type ${order.filter((t) => types.has(t)).join(", ")})`);
+  return `CKB-VM ${parts.join(", ")}`;
+}

@@ -56,8 +56,13 @@ ckb-cycles <tx hash>             # or without installing: npx -p ckb-cycle-tools
 [ckb-cycle-tools on npm](https://www.npmjs.com/package/ckb-cycle-tools) (v1.7.1, ESM, Node 20 or
 later). It drives `ckb-debugger`, found in this order: `--debugger <path>`, the
 `CKB_DEBUGGER_PATH` environment variable, PATH (a real executable, never a `.cmd`
-shim), then offckb's tools directory on Windows. `ckb-cycles --help` (or
-`ckb-cycles <command> --help`) lists every command and option. The library's
+shim), then offckb's tools directory on Windows. The first match is used, not
+the newest of several, and the transaction form, `flame` and `report` say on
+stderr which one ran (`using ckb-debugger 1.1.1 at C:\…\offckb-nodejs\Data	ools\ckb-debugger.exe
+(offckb's copy)`); `flame` adds a note when it is older than 1.1.2, which
+spawned-script profiles and `--map` need. `ckb-cycles --help` (or
+`ckb-cycles <command> --help`) lists every command and option;
+`ckb-cycles --version` prints the version. The library's
 entry points (`ckb-cycle-tools` and its subpaths `/replay`, `/analyze`,
 `/flame`, `/children`, `/wasm`), and which modules are internal, are in
 [docs/API.md](docs/API.md).
@@ -108,7 +113,7 @@ type   0x3e9b6b…18bed7    input.0.type  ok      14,022,840  89.5%
 
 measured (sum of groups)  15,675,038
 reported by node          15,675,038  ✓ match
-ckb-debugger 1.1.2 · CKB-VM v2 for type scripts · testnet · https://testnet.ckb.dev/
+ckb-debugger 1.1.2 · CKB-VM v2 (hash_type type) · testnet · https://testnet.ckb.dev/
 
 input.0.type logged:
   [DEBUG] counter: 1 input(s) -> 1 output(s)
@@ -136,8 +141,11 @@ the node only on v1, and the CLI picks it from the block. The hardfork epochs co
 from the node it asks (`get_consensus`), never from a flag: `--rpc` with a mainnet
 node gives mainnet's schedule with or without `--mainnet`, and `--mainnet` with a
 node that serves another chain stops with an error. The output ends with the
-ckb-debugger version, that VM version, the network and the node used (every node
-that answered, when more than one did), so a result can be reproduced.
+ckb-debugger version, the CKB-VM version each group ran on with the hash types
+that ran on it (`CKB-VM v2 (hash_type type, data2)`; a `data*` script names its
+VM whatever the epoch, so a transaction whose groups are all `data2` shows only
+v2), the network and the node used (every node that answered, when more than
+one did), so a result can be reproduced.
 
 **Which node.** Without `--rpc`, the CLI asks the public nodes of the network in
 order, the same ones as CCC's public clients: `https://testnet.ckb.dev/`, then
@@ -231,7 +239,7 @@ sum of groups, each run on its own  1,655,087
   and reports no cycles for a rejected tx (it runs lock groups, then type groups,
   each in script-hash order)
   the node never runs: input.0.lock
-ckb-debugger 1.1.2 · CKB-VM v2 for type scripts · testnet · https://testnet.ckb.dev/
+ckb-debugger 1.1.2 · CKB-VM v2 (hash_type type, data2) · testnet · https://testnet.ckb.dev/
 ```
 
 (Run from a checkout, the file is `test/fixtures/session-lock-overspend.json`;

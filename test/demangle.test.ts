@@ -14,7 +14,7 @@ import { demangle } from "../src/elf.js";
  * a sample of them.
  */
 const PAIRS = readFileSync(new URL("./fixtures/demangle-v0.tsv", import.meta.url), "utf8")
-  .split("\n")
+  .split(/\r?\n/) // CRLF in a checkout with core.autocrlf
   .filter((l) => l && !l.startsWith("#"))
   .map((l) => l.split("\t") as [string, string]);
 

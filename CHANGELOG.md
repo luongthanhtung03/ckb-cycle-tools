@@ -4,7 +4,30 @@ This project follows [semantic versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+- `ckb-cycles --version` prints the package's name and version
+  (`ckb-cycle-tools 1.7.1`). Before, it was "Unknown option '--version'".
+- The transaction form, `flame` and `report` say on stderr which ckb-debugger
+  ran, with its path and how it was found: `using ckb-debugger 1.1.1 at
+  C:\Users\…\offckb-nodejs\Data\tools\ckb-debugger.exe (offckb's copy)`. The
+  search order is unchanged (`--debugger`, `CKB_DEBUGGER_PATH`, PATH, offckb's
+  tools directory; the first match wins, not the newest). Before, the choice
+  was silent, and an older debugger on PATH or offckb's could run unnoticed
+  although a newer one was installed elsewhere. `flame` adds a note when the
+  debugger is older than 1.1.2, which profiling spawned scripts on their own
+  and `--map` need.
+
 ### Fixed
+- The last output line of the transaction form and `flame` names the CKB-VM
+  version of the groups that ran, with their hash types:
+  `CKB-VM v2 (hash_type data2)`, `CKB-VM v2 (hash_type type, data2)`. It said
+  "CKB-VM v2 for type scripts" even when only `data2` lock groups ran, whose
+  VM the hash type fixes (the epoch's version applies to `hash_type: "type"`
+  only). `--json` is unchanged (`env.scriptVersion`).
+- `flame` prints paths with one separator on Windows: the `--bin` and `--map`
+  paths and the `-o` directory are printed as the platform writes them, so
+  `E:/…/session-lock` given and `E:\…\flame\input.0.lock.svg` written no
+  longer mix `/` and `\`.
 - Rust v0 symbol names (`_R…`, rustc's default mangling since 1.9x) are now
   demangled in full: generic arguments, inherent and trait impls, trait
   definitions, closures and shims, back-references, every type (references,

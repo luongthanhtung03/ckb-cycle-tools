@@ -57,7 +57,15 @@ export function checkDebuggerPath(path: string, exists: (path: string) => boolea
   return path;
 }
 
-export function resolveDebugger(options: ResolveOptions = {}): string {
+/** Where resolveDebugger found the debugger: the step of its search order that matched. */
+export type DebuggerSource = "CKB_DEBUGGER_PATH" | "PATH" | "offckb";
+
+/**
+ * resolveDebugger, and which step found it, so a command can say which
+ * debugger it runs. The first match wins, in the order above: not the newest
+ * of several (a PATH entry before offckb's copy, whatever their versions).
+ */
+export function findDebugger(options: ResolveOptions = {}): { path: string; source: DebuggerSource } {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const exists = options.exists ?? existsSync;
@@ -66,7 +74,7 @@ export function resolveDebugger(options: ResolveOptions = {}): string {
   const searched: string[] = [];
 
   const explicit = env.CKB_DEBUGGER_PATH;
-  if (explicit) return checkDebuggerPath(explicit, exists);
+  if (explicit) return { path: checkDebuggerPath(explicit, exists), source: "CKB_DEBUGGER_PATH" };
 
   const pathVar = env.PATH ?? env.Path ?? "";
   // On Windows, path.delimiter is ";" — but resolve with the target platform's
@@ -75,14 +83,18 @@ export function resolveDebugger(options: ResolveOptions = {}): string {
   for (const dir of pathVar.split(sep).filter(Boolean)) {
     const candidate = join(dir, binary);
     searched.push(candidate);
-    if (exists(candidate)) return candidate;
+    if (exists(candidate)) return { path: candidate, source: "PATH" };
   }
 
   if (isWindows && env.LOCALAPPDATA) {
     const offckb = join(env.LOCALAPPDATA, "offckb-nodejs", "Data", "tools", binary);
     searched.push(offckb);
-    if (exists(offckb)) return offckb;
+    if (exists(offckb)) return { path: offckb, source: "offckb" };
   }
 
   throw new DebuggerNotFoundError(searched);
+}
+
+export function resolveDebugger(options: ResolveOptions = {}): string {
+  return findDebugger(options).path;
 }

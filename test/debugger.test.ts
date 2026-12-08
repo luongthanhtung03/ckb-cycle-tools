@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkDebuggerPath, DebuggerNotFoundError, resolveDebugger } from "../src/debugger.js";
+import { checkDebuggerPath, DebuggerNotFoundError, findDebugger, resolveDebugger } from "../src/debugger.js";
 
 const only = (...paths: string[]) => (p: string) => paths.includes(p);
 
@@ -70,5 +70,21 @@ describe("resolveDebugger", () => {
         join("/b", "ckb-debugger"),
       ]);
     }
+  });
+});
+
+describe("findDebugger", () => {
+  it("says which step of the search found it: the first match, not the newest", () => {
+    const onPath = join("C:\tools", "ckb-debugger.exe");
+    const offckb = join("C:\Users\me\AppData\Local", "offckb-nodejs", "Data", "tools", "ckb-debugger.exe");
+    const both = only(onPath, offckb);
+    const env = { PATH: "C:\tools", LOCALAPPDATA: "C:\Users\me\AppData\Local" };
+    expect(findDebugger({ env, platform: "win32", exists: both })).toEqual({ path: onPath, source: "PATH" });
+    expect(findDebugger({ env, platform: "win32", exists: only(offckb) })).toEqual({ path: offckb, source: "offckb" });
+    expect(findDebugger({ env: { ...env, CKB_DEBUGGER_PATH: "D:\ckb-debugger.exe" }, platform: "win32", exists: () => true })).toEqual({
+      path: "D:\ckb-debugger.exe",
+      source: "CKB_DEBUGGER_PATH",
+    });
+    expect(resolveDebugger({ env, platform: "win32", exists: both })).toBe(onPath);
   });
 });
