@@ -59,7 +59,7 @@ later). It drives `ckb-debugger`, found in this order: `--debugger <path>`, the
 `CKB_DEBUGGER_PATH` environment variable, PATH (a real executable, never a `.cmd`
 shim), then offckb's tools directory on Windows. The first match is used, not
 the newest of several, and the transaction form, `flame` and `report` say on
-stderr which one ran (`using ckb-debugger 1.1.1 at C:\…\offckb-nodejs\Data	ools\ckb-debugger.exe
+stderr which one ran (`using ckb-debugger 1.1.1 at C:\…\offckb-nodejs\Data\tools\ckb-debugger.exe
 (offckb's copy)`); `flame` adds a note when it is older than 1.1.2, which
 spawned-script profiles and `--map` need. `ckb-cycles --help` (or
 `ckb-cycles <command> --help`) lists every command and option;
