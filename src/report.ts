@@ -21,7 +21,7 @@ import { SERVER_EXIT_NOTE } from "./children.js";
 import { checkDebuggerPath, resolveDebugger } from "./debugger.js";
 import type { ChildResult, CycleReport, GroupResult, ReportManifest, ScenarioManifest, ScenarioResult } from "./diff.js";
 import { FUNCTION_LIMIT, overTxLimitOf, resultLabel, spawnNote, termLine, termLines, unmatchedError } from "./diff.js";
-import { foldedTotal, functionCosts } from "./flame.js";
+import { foldedTotal, functionCosts, reportStacks } from "./flame.js";
 import { buildMockTransaction, httpRpc, mockFromTransaction, scriptVersionAt, type MockTransaction, type RpcOutPoint } from "./mock.js";
 import { fileDigest, gitCommit, inputsHash, scenarioInputs, sha256, toolchainOf, toolIdentity } from "./manifest.js";
 import { flameTransaction, parseNames, profileTransaction, readTransactionJson, type FlameChild, type Profile, type ProfileOptions } from "./profile.js";
@@ -575,6 +575,7 @@ async function recordFunctions(
         g.functions = functionCosts(f.folded)
           .slice(0, FUNCTION_LIMIT)
           .map((c) => ({ name: c.name, self: Number(c.self), total: Number(c.total) }));
+        g.stacks = reportStacks(f.folded);
         if (f.map) g.map = mapPaths.get(f.map) ?? f.map;
         if (f.ownSymbols) g.ownSymbols = true;
       }
@@ -620,6 +621,7 @@ export function childResult(c: FlameChild, mapPaths: Map<string, string> = new M
     out.functions = functionCosts(c.folded)
       .slice(0, FUNCTION_LIMIT)
       .map((f) => ({ name: f.name, self: Number(f.self), total: Number(f.total) }));
+    out.stacks = reportStacks(c.folded);
   }
   return out;
 }

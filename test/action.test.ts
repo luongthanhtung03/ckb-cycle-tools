@@ -502,6 +502,10 @@ describe.skipIf(!bash)("action.yml: informational", { timeout: 60_000 }, () => {
         "inputs.allow-changed-inputs": "false",
         "inputs.title": "Cycles",
         "inputs.informational": "true",
+        "inputs.flamegraph-artifact": "ckb-cycles-flamegraphs",
+        "github.server_url": "https://github.com",
+        "github.repository": "o/r",
+        "github.run_id": "42",
       },
     };
     const diff = runStep("action/action.yml", "Diff", j);
@@ -514,6 +518,65 @@ describe.skipIf(!bash)("action.yml: informational", { timeout: 60_000 }, () => {
     // Ungated, the same diff is informational: not failed.
     j.ctx["inputs.fail-above"] = "";
     expect(runStep("action/action.yml", "Diff", j).outputs.failed).toBe("false");
+    // No profile on either side: no flamegraph, and the upload step is skipped.
+    expect(diff.outputs.flamegraphs).toBe("");
+  });
+
+  it("writes the differential flamegraphs for the upload step, and the comment names them and links the run", () => {
+    const dir = fresh();
+    const out = join(dir, "ckb-cycles");
+    mkdirSync(out);
+    const g = (work: number) => ({
+      selector: "input.0.lock", role: "lock", script: "my-lock", codeHash: "0x" + "1".repeat(64), hashType: "type", result: 0, cycles: work + 100,
+      functions: [{ name: "work", self: work, total: work }, { name: "_start", self: 100, total: work + 100 }],
+      stacks: [["_start;work", work], ["_start", 100]],
+    });
+    const rep = (work: number) => JSON.stringify({ tool: "ckb-cycles", version: 1, scenarios: [{ name: "spend", groups: [g(work)] }] });
+    writeFileSync(join(out, "base.json"), rep(1_000));
+    writeFileSync(join(out, "head.json"), rep(1_500));
+    const cli = join(dir, "cli.mjs");
+    const src = join(process.cwd(), "src", "cli.ts");
+    writeFileSync(
+      cli,
+      `import { spawnSync } from "node:child_process";\n` +
+        `const r = spawnSync(process.execPath, ["--import", "tsx", ${JSON.stringify(src)}, ...process.argv.slice(2)], { stdio: "inherit" });\n` +
+        `process.exit(r.status ?? 2);\n`,
+    );
+    const j: Job = {
+      dir,
+      path: [],
+      env: { ...process.env, RUNNER_TEMP: posix(dir), GITHUB_STEP_SUMMARY: join(dir, "summary"), CKB_CYCLES: cli },
+      ctx: {
+        "inputs.base-ref": "abc1234",
+        "github.event.pull_request.head.sha || github.sha": "def5678",
+        "inputs.fail-above": "",
+        "inputs.fail-on-result-change": "false",
+        "inputs.allow-removed": "false",
+        "inputs.allow-changed-inputs": "false",
+        "inputs.title": "Cycles",
+        "inputs.flamegraph-artifact": "ckb-cycles-flamegraphs",
+        "github.server_url": "https://github.com",
+        "github.repository": "o/r",
+        "github.run_id": "42",
+      },
+    };
+    const diff = runStep("action/action.yml", "Diff", j);
+    expect(diff.status).toBe(0);
+    expect(posix(diff.outputs.flamegraphs)).toBe(posix(join(dir, "ckb-cycles", "flame")));
+    const svg = readFileSync(join(out, "flame", "spend__input.0.lock.svg"), "utf8");
+    expect(svg).toContain("Δ +500 (+50.0%)");
+    const comment = readFileSync(join(out, "comment.md"), "utf8");
+    expect(comment).toContain("Differential flamegraph: <code>spend__input.0.lock.svg</code> in [the run's flamegraphs](https://github.com/o/r/actions/runs/42)");
+    // The upload step: the pinned action, given the directory the Diff step wrote, and only when it wrote one.
+    const yml = readFileSync("action/action.yml", "utf8").replace(/\r\n/g, "\n");
+    const upload = yml.slice(yml.indexOf("- name: Upload the differential flamegraphs"));
+    expect(upload).toMatch(/^- name: Upload the differential flamegraphs\n {6}if: steps\.diff\.outputs\.flamegraphs != ''\n {6}continue-on-error: true\n {6}uses: actions\/upload-artifact@[0-9a-f]{40} # v7/);
+    expect(upload).toContain("path: ${{ steps.diff.outputs.flamegraphs }}");
+    // An empty artifact name turns them off: nothing written, nothing named in the comment.
+    j.ctx["inputs.flamegraph-artifact"] = "";
+    const off = runStep("action/action.yml", "Diff", j);
+    expect(off.outputs.flamegraphs).toBe("");
+    expect(readFileSync(join(out, "comment.md"), "utf8")).not.toContain("Differential flamegraph");
   });
 });
 

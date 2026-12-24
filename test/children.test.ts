@@ -242,6 +242,10 @@ describe("childResult", () => {
         { name: "spawn_child::child_work", self: 606_720, total: 606_720 },
         { name: "_start", self: 509, total: 607_229 },
       ],
+      stacks: [
+        ["_start;spawn_child::child_work", 606_720],
+        ["_start", 509],
+      ],
     });
   });
   it("says why there are no functions, or no profile", () => {

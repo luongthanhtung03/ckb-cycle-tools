@@ -4,7 +4,7 @@ import { basename, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveDebugger } from "../src/debugger.js";
 import { diffReports, formatMarkdown, type CycleReport } from "../src/diff.js";
-import { functionCosts, parseFolded } from "../src/flame.js";
+import { foldedTotal, functionCosts, parseFolded, reportStacks } from "../src/flame.js";
 import type { DebuggerOutput } from "../src/profile.js";
 import { confine, formatReport, parseCyclesConfig, runReport } from "../src/report.js";
 
@@ -323,8 +323,12 @@ describe("runReport with functions", () => {
     expect(lock.functions).toEqual(expected);
     expect(lock.functions![0]).toMatchObject({ name: "session_lock::lock_hash", self: 4_490 });
     expect(lock).not.toHaveProperty("functionsWarning");
+    // The whole profile too, for a diff's differential flamegraph: every cycle the frames hold.
+    expect(lock.stacks).toEqual(reportStacks(parseFolded(folded)));
+    expect(lock.stacks!.reduce((s, [, v]) => s + v, 0)).toBe(Number(foldedTotal(parseFolded(folded))));
     // Only the group with symbols is profiled, with the symbols build.
     expect(other).not.toHaveProperty("functions");
+    expect(other).not.toHaveProperty("stacks");
     const flame = runs.filter((a) => a.includes("--enable-flamegraph"));
     expect(flame).toHaveLength(1);
     expect(flame[0]).toEqual(expect.arrayContaining(["--script", "input.0.lock", "--bin", join(dir, "vm.debug")]));

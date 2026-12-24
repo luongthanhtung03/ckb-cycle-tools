@@ -44,6 +44,10 @@ export { addSymbolTable, MAX_SYMBOLIZED_ELF } from "./elfsym.js";
 export type { MapClaims } from "./elfsym.js";
 export type { SpawnedBinary } from "./spawn.js";
 export {
+  diffColour,
+  diffFlameTree,
+  diffFrameLabel,
+  DIFF_COLOURS,
   flameTree,
   foldedTotal,
   formatFolded,
@@ -55,10 +59,14 @@ export {
   spawnedScripts,
   spawnTree,
   CHILD_PROFILE_DEBUGGER,
+  renderDiffFlameSvg,
   renderFlameSvg,
+  reportStacks,
+  REPORT_STACKS,
   splitStack,
+  stacksOf,
 } from "./flame.js";
-export type { FlameNode, Folded, FunctionCost, SpawnedVm } from "./flame.js";
+export type { DiffFlameNode, DiffFrameKind, FlameNode, Folded, FunctionCost, SpawnedVm } from "./flame.js";
 export { runWasmDebugger, wasmDebuggerVersion, wasmFiles, wasmOutput, wasmRunner, WASM_TX_FILE } from "./wasm.js";
 export type { WasmRun } from "./wasm.js";
 export { substituteBinaries } from "./substitute.js";
@@ -68,7 +76,9 @@ export {
   CHILDREN_FOOTNOTE,
   COMMENT_MARKER,
   diffFailed,
+  diffFlamegraphs,
   diffReports,
+  flamegraphFile,
   formatMarkdown,
   formatText,
   FUNCTION_LIMIT,
@@ -84,6 +94,7 @@ export type {
   ChildResult,
   CycleDiff,
   CycleReport,
+  DiffFlamegraph,
   DiffOptions,
   DiffRow,
   FunctionDelta,

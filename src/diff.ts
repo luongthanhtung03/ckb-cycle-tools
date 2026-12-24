@@ -5,7 +5,7 @@
  * Pure: no network, no file system.
  */
 
-import { asciiFrame } from "./flame.js";
+import { asciiFrame, diffFlameTree, renderDiffFlameSvg, stacksOf, type Folded } from "./flame.js";
 
 /** What `ckb-cycles report` writes. */
 export interface CycleReport {
@@ -151,6 +151,13 @@ export interface GroupResult {
    * linker `map`.
    */
   functions?: FunctionResult[];
+  /**
+   * The profile behind `functions` (added after 1.8.0): `[stack, cycles]`,
+   * frames joined by `;`, heaviest first, at most REPORT_STACKS (the lighter
+   * ones merged into one `…` stack). What a diff draws its differential
+   * flamegraph from.
+   */
+  stacks?: [string, number][];
   /** Why `functions` were not recorded although asked for (the symbols build costs other cycles, the map is not this binary's…). */
   functionsWarning?: string;
   /**
@@ -206,6 +213,8 @@ export interface ChildResult {
    * its binary has a symbols build or kept its own `.symtab`.
    */
   functions?: FunctionResult[];
+  /** Its profile, as a group's `stacks` (added after 1.8.0). */
+  stacks?: [string, number][];
   functionsWarning?: string;
   /**
    * Its functions were named from the deployed binary's own `.symtab` (only
@@ -262,6 +271,8 @@ export interface ChildDelta {
   functions?: FunctionDelta[];
   /** Why the head has no functions or no profile for it. */
   note?: string;
+  /** Both sides' profiles, when both reports recorded `stacks` for the same script: what its differential flamegraph is drawn from. */
+  flame?: { base: Folded; head: Folded };
 }
 
 /** `error`: the head could not run the scenario. `base-error`: the base could not, so nothing was compared. */
@@ -294,6 +305,11 @@ export interface DiffRow {
   children?: ChildDelta[];
   /** The head's reason some spawned scripts have no profile of their own. */
   childrenNote?: string;
+  /**
+   * Both sides' profiles (`stacks`), when the group was compared and both
+   * reports recorded them: what its differential flamegraph is drawn from.
+   */
+  flame?: { base: Folded; head: Folded };
   /** Why the base side of this group was not compared (its binary was not in the base checkout, its inputs changed). */
   notCompared?: string;
   /** Not compared because the scenario's inputs differ between the two reports' manifests. */
@@ -628,6 +644,8 @@ function groupRow(
     if (h.error && threshold !== undefined) row.overThreshold = true;
   }
   if (h?.functions) row.functions = functionDeltas(b?.functions, h.functions);
+  const flame = b && h && flamePair(b, h);
+  if (flame) row.flame = flame;
   if (h?.functionsWarning) row.functionsWarning = h.functionsWarning;
   if (h?.spawned) {
     row.spawned = h.spawned;
@@ -637,6 +655,13 @@ function groupRow(
     if (typeof h.childrenNote === "string" && h.childrenNote) row.childrenNote = h.childrenNote;
   }
   return row;
+}
+
+/** Both sides' `stacks`, read defensively, when both have a non-empty profile. */
+function flamePair(b: { stacks?: unknown }, h: { stacks?: unknown }): { base: Folded; head: Folded } | undefined {
+  const base = stacksOf(b.stacks);
+  const head = stacksOf(h.stacks);
+  return base?.size && head?.size ? { base, head } : undefined;
 }
 
 /** A group's `children`, read defensively (a report file is the PR's): entries without a VM id or a name are dropped. */
@@ -658,6 +683,7 @@ function childrenOf(g: GroupResult | undefined): ChildResult[] | undefined {
           (f): f is FunctionResult => !!f && typeof f === "object" && typeof (f as FunctionResult).name === "string" && num((f as FunctionResult).self) !== undefined,
         ),
       }),
+      ...(Array.isArray(c.stacks) && { stacks: c.stacks as [string, number][] }),
       ...(str(c.functionsWarning) && { functionsWarning: str(c.functionsWarning) }),
       ...(c.ownSymbols === true && { ownSymbols: true }),
       ...(str(c.map) && { map: str(c.map) }),
@@ -695,6 +721,9 @@ export function childDeltas(base: ChildResult[] | undefined, head: ChildResult[]
     if (!swapped && d.base?.profiled !== undefined && d.head?.profiled !== undefined) d.delta = d.head.profiled - d.base.profiled;
     d.changed = base !== undefined && (!b || !h || swapped || d.base!.result !== d.head!.result || (d.delta ?? 0) !== 0);
     if (h?.functions) d.functions = functionDeltas(swapped ? undefined : b?.functions, h.functions);
+    // Another script at this VM id: two profiles of different code, not drawn as one's change.
+    const flame = !swapped && b && h && flamePair(b, h);
+    if (flame) d.flame = flame;
     const note = h?.failed ?? h?.functionsWarning;
     if (note) d.note = note;
     return d;
@@ -912,7 +941,14 @@ const clipName = (name: string) => (name.length > NAME_MAX ? `${name.slice(0, NA
 const COMMENT_MAX = 60_000;
 
 /** A folded block per group that recorded functions: which of them changed, or why none were recorded. */
-function functionBlocks(rows: DiffRow[]): string[] {
+function functionBlocks(rows: DiffRow[], flamegraphs?: { url?: string }): string[] {
+  /** Where a row's (or spawned script's) differential flamegraph is, beside its function list. */
+  const flameLine = (r: DiffRow, vm?: number): string[] => {
+    if (!flamegraphs || !(vm === undefined ? r.flame : r.children?.find((c) => c.vm === vm)?.flame)) return [];
+    const url = flamegraphs.url && /^https:\/\/[^\s()<>"'`\\]+$/.test(flamegraphs.url) ? flamegraphs.url : undefined;
+    const where = url ? ` in [the run's flamegraphs](${url})` : "";
+    return [`Differential flamegraph: <code>${html(flamegraphFile(r.scenario, r.group, vm))}</code>${where} (width: head cycles; red rose, blue fell, by call path).`, ""];
+  };
   const out: string[] = [];
   for (const r of rows) {
     const where = `${html(r.scenario)} · <code>${html(r.group)}</code> (${html(r.script)})`;
@@ -924,9 +960,12 @@ function functionBlocks(rows: DiffRow[]): string[] {
     if (!r.functions?.length) {
       // No function of the script itself changed: with spawned scripts, that is where the change is.
       if (spawn && r.functions && r.kind !== "same") {
-        out.push(`<details><summary>Functions in ${where}: none of its own changed</summary>`, "", md(spawn), "", "</details>", "");
+        out.push(`<details><summary>Functions in ${where}: none of its own changed</summary>`, "", md(spawn), "", ...flameLine(r), "</details>", "");
+      } else if (r.functions && r.kind !== "same" && flameLine(r).length) {
+        // Its costliest functions kept their self cycles: the flamegraph still shows where the change is.
+        out.push(`<details><summary>Functions in ${where}: none of the costliest changed</summary>`, "", ...flameLine(r), "</details>", "");
       }
-      out.push(...childBlock(r, where));
+      out.push(...childBlock(r, where, flameLine));
       continue;
     }
     const shown = r.functions.slice(0, FUNCTIONS_SHOWN);
@@ -941,18 +980,19 @@ function functionBlocks(rows: DiffRow[]): string[] {
       "",
       ...(more > 0 ? [`and ${more} more.`, ""] : []),
       ...(spawn ? [md(spawn), ""] : []),
+      ...flameLine(r),
       `<sub>Self cycles, from ckb-debugger's profiler with the symbols build; — means not among the ${FUNCTION_LIMIT} costliest (or not recorded).</sub>`,
       "",
       "</details>",
       "",
     );
-    out.push(...childBlock(r, where));
+    out.push(...childBlock(r, where, flameLine));
   }
   return out;
 }
 
 /** A folded block per spawning group with child profiles: which spawned script changed, and its functions. */
-function childBlock(r: DiffRow, where: string): string[] {
+function childBlock(r: DiffRow, where: string, flameLine: (r: DiffRow, vm?: number) => string[] = () => []): string[] {
   if (r.kind === "same" || (!r.children?.length && !r.childrenNote)) return [];
   const kids = r.children ?? [];
   const compared = kids.some((c) => c.base);
@@ -985,6 +1025,7 @@ function childBlock(r: DiffRow, where: string): string[] {
         "|---|---:|---:|---:|",
         ...fns.map((f) => `| ${md(clipName(f.name))} | ${fnCell(f.base)} | ${fnCell(f.head)} | ${f.delta === undefined ? "" : signed(f.delta)} |`),
         "",
+        ...flameLine(r, c.vm),
       );
     }
     if (c.note) out.push(`vm ${c.vm}: ${md(c.note)}`, "");
@@ -1024,6 +1065,60 @@ function childLine(c: ChildDelta): string {
 /** A spawned script's profile on the head alone (no base children to compare with). */
 const childHeadLine = (c: ChildDelta) => `vm ${c.vm} (${c.script}): profiled ${childSide(c.head)}`;
 
+/**
+ * The file name of a differential flamegraph: `<scenario>__<selector>.svg`,
+ * `.vm<N>.svg` for a spawned script. A scenario name or selector with other
+ * characters than letters, digits, `.`, `_` and `-` has them replaced and a
+ * short hash of the name added, so two names never share a file and none
+ * leaves the directory.
+ */
+export function flamegraphFile(scenario: string, group: string, vm?: number): string {
+  const safe = (s: string) => {
+    const clean = s.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "_").slice(0, 60);
+    if (clean === s && s) return s;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+    return `${clean}-${h.toString(16).padStart(8, "0")}`;
+  };
+  return `${safe(scenario)}__${safe(group)}${vm === undefined ? "" : `.vm${vm}`}.svg`;
+}
+
+/** A differential flamegraph a diff can write: its file name and the SVG. */
+export interface DiffFlamegraph {
+  file: string;
+  scenario: string;
+  group: string;
+  /** Set for a spawned script's own profile. */
+  vm?: number;
+  svg: string;
+}
+
+/**
+ * One differential flamegraph (renderDiffFlameSvg) per group compared with a
+ * profile on both sides (`flame` on its row), and one per spawned script of
+ * such a group that both sides profiled as the same script. Groups and
+ * scripts are matched as the table and the per-function lists match them: by
+ * scenario and selector, spawned scripts by VM id, functions by name.
+ */
+export function diffFlamegraphs(diff: CycleDiff, options: { baseLabel?: string; headLabel?: string } = {}): DiffFlamegraph[] {
+  const vs = options.baseLabel && options.headLabel ? ` · ${options.baseLabel} → ${options.headLabel}` : "";
+  const out: DiffFlamegraph[] = [];
+  for (const r of diff.rows) {
+    if (r.flame) {
+      const svg = renderDiffFlameSvg(diffFlameTree(r.flame.base, r.flame.head, r.group), { title: `${oneLine(r.scenario)} · ${oneLine(r.group)} (${oneLine(r.script)})${vs}` });
+      out.push({ file: flamegraphFile(r.scenario, r.group), scenario: r.scenario, group: r.group, svg });
+    }
+    for (const c of r.children ?? []) {
+      if (!c.flame) continue;
+      const svg = renderDiffFlameSvg(diffFlameTree(c.flame.base, c.flame.head, `vm ${c.vm}`), {
+        title: `${oneLine(r.scenario)} · ${oneLine(r.group)} · vm ${c.vm} (${oneLine(c.script)})${vs}`,
+      });
+      out.push({ file: flamegraphFile(r.scenario, r.group, c.vm), scenario: r.scenario, group: r.group, vm: c.vm, svg });
+    }
+  }
+  return out;
+}
+
 /** The hidden marker that identifies the sticky comment, so it is updated instead of duplicated. */
 export const COMMENT_MARKER = "<!-- ckb-cycles-report -->";
 
@@ -1032,6 +1127,12 @@ export interface MarkdownOptions {
   /** e.g. a short commit hash, shown in the header line. */
   baseLabel?: string;
   headLabel?: string;
+  /**
+   * The differential flamegraphs were written (diffFlamegraphs): each group's
+   * function list names its file. `url` (https only) is where they can be
+   * fetched, e.g. the workflow run whose artifact holds them.
+   */
+  flamegraphs?: { url?: string };
 }
 
 /**
@@ -1081,7 +1182,7 @@ export function formatMarkdown(diff: CycleDiff, options: MarkdownOptions = {}): 
     "<sub>Generated by ckb-cycles (ckb-cycle-tools): each scenario replayed in ckb-debugger, one run per script group.</sub>",
   ];
   let table = shown.length ? [head, ...shown.map(line), ""] : ["No script group changed its cycles or its result.", ""];
-  let blocks = functionBlocks(shown);
+  let blocks = functionBlocks(shown, options.flamegraphs);
   let warnings = diff.warnings?.length ? warningBlock(diff.warnings) : [];
   let unchanged = same.length
     ? [

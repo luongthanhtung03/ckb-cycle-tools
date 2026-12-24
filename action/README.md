@@ -56,13 +56,15 @@ credentials, so the base must already be in the checkout.
 | `allow-removed` | `false` | with a threshold set, do not fail on base groups with nothing in the head to compare against (removed, renamed, moved, or not built on the base) |
 | `allow-changed-inputs` | `false` | with a threshold set, do not fail on a scenario whose inputs changed (its mock, transaction file or cycles.json entry differs from the base's); its groups are still not compared |
 | `toolchain` | (none) | shell command whose output each report's manifest records as its toolchain (e.g. `rustc -V`), run after the build in the PR checkout and in the base checkout; a failing command records nothing |
+| `flamegraph-artifact` | `ckb-cycles-flamegraphs` | name of the workflow artifact the differential flamegraphs go in (one SVG of base against head per group both reports profiled, see [the README](../README.md#where-it-changed-the-differential-flamegraph)); the comment names each file beside the group's functions and links the run. Empty: none written. Give each use of the Action in a workflow its own name |
 | `comment` | `true` | post or update the sticky comment |
 | `title` | `Cycle report` | the comment's heading |
 | `github-token` | `github.token` | needs `pull-requests: write` |
 | `ckb-debugger-version` | `v1.1.2` | release installed when none is on PATH |
 | `ckb-debugger-sha256` | v1.1.2's (v1.1.1's is built in too) | SHA-256 of that release's `x86_64-unknown-linux-gnu` tarball; required with any other version |
 
-Outputs: `report` (head report JSON), `markdown` (the comment), `failed`. The
+Outputs: `report` (head report JSON), `markdown` (the comment), `failed`,
+`flamegraphs` (the directory of differential flamegraphs, empty when none). The
 comment's markdown is at `$RUNNER_TEMP/ckb-cycles/comment.md` whenever the
 diff ran, also when a threshold then fails the step (the step's outputs may not
 be set then, so a later step reads that path).

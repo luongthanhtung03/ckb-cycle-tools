@@ -342,3 +342,254 @@ export function profilesChildren(version: string): boolean {
   const [x, y, z] = CHILD_PROFILE_DEBUGGER.split(".").map(Number);
   return a !== x ? a > x : b !== y ? b > y : c >= z;
 }
+
+/** How many stacks a report keeps per profile; the lighter ones are merged into one `…` stack. */
+export const REPORT_STACKS = 400;
+
+/** The frame the stacks past REPORT_STACKS are merged into (as MAX_DEPTH does with deep frames). */
+export const OTHER_STACKS = "…";
+
+/**
+ * A profile as a report stores it (`stacks`): `[stack, cycles]`, heaviest
+ * first (ties by stack), at most `limit` entries. The lighter stacks past it
+ * are merged into one `…` stack, so the total stays the profile's.
+ */
+export function reportStacks(f: Folded, limit = REPORT_STACKS): [string, number][] {
+  const all = [...f.entries()].filter(([, v]) => v > 0n).sort((a, b) => (a[1] === b[1] ? (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) : a[1] > b[1] ? -1 : 1));
+  if (all.length <= limit) return all.map(([s, v]) => [s, Number(v)]);
+  const kept = all.slice(0, Math.max(limit - 1, 0));
+  const rest = all.slice(kept.length).reduce((s, [, v]) => s + v, 0n);
+  const out: [string, number][] = kept.map(([s, v]) => [s, Number(v)]);
+  const at = out.findIndex(([s]) => s === OTHER_STACKS);
+  if (at >= 0) out[at][1] += Number(rest);
+  else out.push([OTHER_STACKS, Number(rest)]);
+  return out;
+}
+
+/**
+ * A report's `stacks` back as a profile, read defensively (a report file can
+ * be a pull request's): entries that are not `[string, non-negative integer]`
+ * are dropped, a frame's U+037E is read as `;` (asciiFrame, as the function
+ * table does with names), and stacks deeper than MAX_DEPTH are cut. Undefined
+ * when there is no list.
+ */
+export function stacksOf(list: unknown): Folded | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const out: Folded = new Map();
+  for (const e of list.slice(0, 100_000)) {
+    if (!Array.isArray(e) || typeof e[0] !== "string" || !e[0] || typeof e[1] !== "number" || !Number.isSafeInteger(e[1]) || e[1] < 0) continue;
+    const frames = splitStack(e[0]).map(asciiFrame);
+    if (frames.length > MAX_DEPTH) frames.splice(MAX_DEPTH - 1, frames.length, "…");
+    const stack = frames.join(";");
+    out.set(stack, (out.get(stack) ?? 0n) + BigInt(e[1]));
+  }
+  return out;
+}
+
+/**
+ * How a frame of a differential flamegraph is drawn:
+ * - `both`: the function is on both sides; coloured by the change at this call path
+ *   (a call path new on the head rose from 0, one gone from it fell to 0);
+ * - `head-only`: no frame on the base has this function's name (new, or renamed);
+ * - `base-only`: no frame on the head has it (removed, or renamed). Drawn at its base width.
+ * Functions are matched by name, as the per-function table matches them: a
+ * renamed or moved function is not guessed at.
+ */
+export type DiffFrameKind = "both" | "head-only" | "base-only";
+
+export interface DiffFlameNode {
+  name: string;
+  /** Cycles of every stack through this frame (this call path) on each side. */
+  base: bigint;
+  head: bigint;
+  /** What it is drawn as: head cycles, plus the base cycles of the call paths below it that are gone from the head. */
+  width: bigint;
+  kind: DiffFrameKind;
+  children: DiffFlameNode[];
+}
+
+/**
+ * One tree of both profiles, frames matched by call path (the names from the
+ * root down). Widths are head cycles, plus, for call paths the head no longer
+ * has, their base cycles: those frames are drawn after their head siblings at
+ * base width, so what went away still shows. Children: head frames heaviest
+ * first, then gone ones heaviest first, ties by name.
+ */
+export function diffFlameTree(base: Folded, head: Folded, rootName = "all"): DiffFlameNode {
+  const names = (f: Folded) => new Set([...f.keys()].flatMap((s) => splitStack(s)));
+  const inBase = names(base);
+  const inHead = names(head);
+  const kindOf = (name: string): DiffFrameKind => (inBase.has(name) && inHead.has(name) ? "both" : inHead.has(name) ? "head-only" : "base-only");
+  const root: DiffFlameNode = { name: rootName, base: 0n, head: 0n, width: 0n, kind: "both", children: [] };
+  const index = new Map<DiffFlameNode, Map<string, DiffFlameNode>>();
+  const add = (f: Folded, side: "base" | "head") => {
+    for (const [stack, v] of f) {
+      root[side] += v;
+      let node = root;
+      for (const name of splitStack(stack)) {
+        const byName = index.get(node) ?? index.set(node, new Map()).get(node)!;
+        let child = byName.get(name);
+        if (!child) {
+          child = { name, base: 0n, head: 0n, width: 0n, kind: kindOf(name), children: [] };
+          node.children.push(child);
+          byName.set(name, child);
+        }
+        child[side] += v;
+        node = child;
+      }
+    }
+  };
+  add(base, "base");
+  add(head, "head");
+  const size = (n: DiffFlameNode): bigint => {
+    let gone = 0n;
+    for (const c of n.children) {
+      size(c);
+      gone += c.head > 0n ? c.width - c.head : c.width;
+    }
+    n.width = n.head > 0n ? n.head + gone : n.base;
+    const cmp = (a: bigint, b: bigint) => (a === b ? 0 : a > b ? -1 : 1);
+    n.children.sort((a, b) =>
+      (a.head > 0n) !== (b.head > 0n) ? (a.head > 0n ? -1 : 1) : cmp(a.head > 0n ? a.head : a.base, b.head > 0n ? b.head : b.base) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+    );
+    return n.width;
+  };
+  size(root);
+  return root;
+}
+
+/**
+ * The diverging scale (grey midpoint, red and blue poles) and the two one-side
+ * colours, on the dark background. Checked for colour-vision deficiency
+ * separation against each other (the one-side colours are lighter than the
+ * poles; gone frames also have a dashed outline, and every frame says what it
+ * is in its tooltip).
+ */
+export const DIFF_COLOURS = {
+  same: "#6e7681",
+  rose: "#f85149",
+  fell: "#388bfd",
+  headOnly: "#ec8fd0",
+  baseOnly: "#f2cc60",
+} as const;
+
+const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const mix = (a: string, b: string, t: number) => {
+  const [x, y] = [hex(a), hex(b)];
+  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("")}`;
+};
+
+/**
+ * A frame's fill: red where its cycles rose, blue where they fell, deeper with
+ * the relative change (|Δ| / the larger side), grey where they did not change;
+ * the one-side colours for a function on one side only.
+ */
+export function diffColour(n: Pick<DiffFlameNode, "base" | "head" | "kind">): string {
+  if (n.kind === "head-only") return DIFF_COLOURS.headOnly;
+  if (n.kind === "base-only") return DIFF_COLOURS.baseOnly;
+  const d = n.head - n.base;
+  if (d === 0n) return DIFF_COLOURS.same;
+  const big = n.head > n.base ? n.head : n.base;
+  const rel = Number(d < 0n ? -d : d) / Number(big);
+  // Even a small change is visibly off grey; a frame that doubled or halved is near the pole.
+  const t = 0.3 + 0.7 * Math.min(1, Math.sqrt(rel));
+  return mix(DIFF_COLOURS.same, d > 0n ? DIFF_COLOURS.rose : DIFF_COLOURS.fell, t);
+}
+
+/** Dark or light text, whichever reads on the fill. */
+function inkOn(fill: string): string {
+  const [r, g, b] = hex(fill).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? "#0d1117" : "#f0f6fc";
+}
+
+const signedFmt = (n: bigint) => (n > 0n ? `+${fmt(n)}` : fmt(n));
+const pctOf = (base: bigint, head: bigint) =>
+  base === 0n ? (head === 0n ? "" : " (new)") : ` (${head >= base ? "+" : ""}${((Number(head - base) / Number(base)) * 100).toFixed(1)}%)`;
+
+/** A frame's tooltip: both sides, the change, and what kind of frame it is. */
+export function diffFrameLabel(n: DiffFlameNode): string {
+  const what =
+    n.kind === "head-only"
+      ? " · only in head"
+      : n.kind === "base-only"
+        ? " · only in base (drawn at base width)"
+        : n.head === 0n
+          ? " · call path gone from the head (drawn at base width)"
+          : n.base === 0n
+            ? " · new call path"
+            : "";
+  return `${n.name} — base ${fmt(n.base)}, head ${fmt(n.head)}, Δ ${signedFmt(n.head - n.base)}${pctOf(n.base, n.head)}${what}`;
+}
+
+/**
+ * A self-contained SVG differential flamegraph of base against head: root at
+ * the bottom, width as diffFlameTree gives it, every frame coloured by
+ * diffColour, with a `<title>` tooltip (diffFrameLabel) and a legend. Frames
+ * drawn at base width (gone from the head) have a dashed outline. Frames
+ * narrower than `minWidth` pixels are left out. The same profiles give the
+ * same bytes.
+ */
+export function renderDiffFlameSvg(tree: DiffFlameNode, opts: { title?: string; width?: number; minWidth?: number } = {}): string {
+  const width = opts.width ?? 1200;
+  const minWidth = opts.minWidth ?? 0.5;
+  const row = 18;
+  const top = 52;
+  const total = Number(tree.width || 1n);
+  let depth = 0;
+  const rects: string[] = [];
+  const draw = (n: DiffFlameNode, x: number, level: number) => {
+    const w = (Number(n.width) / total) * width;
+    if (w < minWidth) return;
+    depth = Math.max(depth, level);
+    const fill = diffColour(n);
+    const gone = n.head === 0n && n.base > 0n;
+    rects.push(
+      `<g data-level="${level}" data-x="${x.toFixed(2)}" data-kind="${n.kind}"><title>${escape(diffFrameLabel(n))}</title>` +
+        `<rect x="${x.toFixed(2)}" y="LEVEL${level}" width="${Math.max(w - 0.5, 0.5).toFixed(2)}" height="${row - 1}" rx="2" fill="${fill}"` +
+        (gone ? ` stroke="#f0f6fc" stroke-width="0.8" stroke-dasharray="3 2"` : "") +
+        `/>` +
+        (w > 40 ? `<text x="${(x + 4).toFixed(2)}" y="TEXT${level}" fill="${inkOn(fill)}">${escape(clip(n.name, Math.floor((w - 8) / 7)))}</text>` : "") +
+        `</g>`,
+    );
+    let cx = x;
+    for (const c of n.children) {
+      draw(c, cx, level + 1);
+      cx += (Number(c.width) / total) * width;
+    }
+  };
+  draw(tree, 0, 0);
+  const height = top + (depth + 1) * row + 8;
+  const body = rects
+    .join("\n")
+    .replace(/y="LEVEL(\d+)"/g, (_, l) => `y="${height - 8 - (Number(l) + 1) * row}"`)
+    .replace(/y="TEXT(\d+)"/g, (_, l) => `y="${height - 8 - (Number(l) + 1) * row + 12.5}"`);
+  const title = escape(opts.title ?? "cycles");
+  const d = tree.head - tree.base;
+  const legend: [string, string][] = [
+    [DIFF_COLOURS.rose, "rose"],
+    [DIFF_COLOURS.fell, "fell"],
+    [DIFF_COLOURS.same, "unchanged"],
+    [DIFF_COLOURS.headOnly, "only in head"],
+    [DIFF_COLOURS.baseOnly, "only in base"],
+  ];
+  let lx = 4;
+  const keys = legend.map(([c, label]) => {
+    const k = `<rect x="${lx}" y="31" width="10" height="10" rx="2" fill="${c}"/><text x="${lx + 14}" y="40" fill="#c9d1d9">${label}</text>`;
+    lx += 14 + label.length * 7 + 14;
+    return k;
+  });
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">`,
+    `<rect width="100%" height="100%" fill="#0d1117"/>`,
+    `<text x="4" y="20" fill="#c9d1d9" font-size="13">${title} · base ${fmt(tree.base)} → head ${fmt(tree.head)} cycles (Δ ${signedFmt(d)}${pctOf(tree.base, tree.head).trim() ? `, ${pctOf(tree.base, tree.head).trim().slice(1, -1)}` : ""})</text>`,
+    ...keys,
+    `<text x="${lx + 6}" y="40" fill="#8b949e">width: head cycles; dashed: gone from the head, at base width</text>`,
+    `<g>`,
+    body,
+    `</g>`,
+    `</svg>`,
+  ].join("\n");
+}

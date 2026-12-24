@@ -269,7 +269,20 @@ cycles per function), `flameTree` (`FlameNode`), `renderFlameSvg`,
 `profiledCycles`, `spawnedScripts`, `spawnTree` (`SpawnedVm`),
 `profilesChildren(version)`, `CHILD_PROFILE_DEBUGGER` ("1.1.2"). Type
 `Folded` (stack → cycles). Subpath only: `asciiFrame`, `nameAddresses`,
-`MAX_DEPTH`.
+`MAX_DEPTH`, `OTHER_STACKS`.
+
+Differential flamegraphs (also in `ckb-cycle-tools/flame`):
+`reportStacks(folded, limit?)` (a profile as a report's `stacks`, at most
+`REPORT_STACKS` (400), the lighter ones merged into one `…` stack),
+`stacksOf(list)` (a report's `stacks` back as `Folded`, read
+defensively), `diffFlameTree(base, head, rootName?)` (`DiffFlameNode`: both
+profiles in one tree, frames matched by call path; width is head cycles plus
+the base cycles of call paths gone from the head), `diffColour(node)` (red
+rose, blue fell, deeper with the relative change, grey unchanged;
+`DIFF_COLOURS`), `diffFrameLabel(node)` (the tooltip),
+`renderDiffFlameSvg(tree, opts?)`. Type `DiffFrameKind`: `both`,
+`head-only` or `base-only`, by function name across the whole profile, as
+the per-function table matches functions.
 
 **`ckb-cycle-tools/children`**: `profileSpawns(ctx)` (splits a group by
 script: the spawning script's frames and one `--vm-id` replay per spawned VM),
@@ -291,6 +304,11 @@ script: the spawning script's frames and one `--vm-id` replay per spawned VM),
   `MAX_SYMBOLIZED_ELF`.
 - Report manifest: `canonicalJson`, `fileDigest`, `gitCommit`, `inputsHash`,
   `scenarioInputs`, `toolchainOf`.
+- Diff flamegraphs from a `CycleDiff`: `diffFlamegraphs(diff, labels?)`
+  (`DiffFlamegraph`: one SVG per group both reports profiled, and per spawned
+  script both profiled as the same script), `flamegraphFile(scenario, group, vm?)`
+  (its file name). `formatMarkdown`'s `flamegraphs: { url? }` names each
+  file beside the group's functions.
 - Diff pieces: `childDeltas`, `functionDeltas`, `resultLabel`,
   `manifestLines`, `CHILDREN_FOOTNOTE`, `COMMENT_MARKER`, `FUNCTION_LIMIT`
   (15), `FUNCTIONS_SHOWN` (10), `INPUTS_CHANGED`.

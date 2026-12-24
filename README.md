@@ -694,6 +694,43 @@ code. lld writes names demangled; a symbols build's are demangled by this
 tool in the same form, but compare functions in `diff` between reports named
 the same way.
 
+### Where it changed: the differential flamegraph
+
+With functions recorded, a report also keeps the whole profile behind them
+(`stacks`: each call stack and its cycles, the 400 heaviest, the rest merged
+into one `…` stack). `diff --flamegraph <dir>` draws, for each group both
+reports profiled, one SVG of base against head, and one per spawned script
+both sides profiled as the same script:
+
+```
+$ ckb-cycles diff base.json head.json --markdown --flamegraph flame
+wrote 1 differential flamegraph to flame
+```
+
+`flame/<scenario>__<selector>.svg` (`.vm<N>.svg` for a spawned script) is
+drawn as a flamegraph of the head, root at the bottom, and coloured by change:
+
+- Frames are matched by call path, the function names from the root down. A
+  frame is red where its cycles rose, blue where they fell, deeper the larger
+  the change relative to the larger side, and grey where they did not change.
+  A call path the base did not have rose from 0 (full red); one the head no
+  longer has fell to 0 (full blue).
+- A function whose name is on one side only is drawn in its own colour, pink
+  on the head and yellow on the base, rather than guessed at: functions are
+  matched by name, as the per-function table matches them, so a function that
+  was renamed between the two builds is one of each, and one that moved to
+  another caller is the same function under a new and a gone call path.
+- Width is head cycles. Call paths gone from the head are drawn after their
+  siblings at their base width, with a dashed outline, so what went away is
+  in the same picture.
+- Every frame's tooltip gives base, head, Δ and Δ%. The same two reports
+  always give the same bytes.
+
+With `--markdown`, each group's function list names its flamegraph file;
+`--flamegraph-url <https url>` links it (the Action links the workflow run,
+where they are an artifact). A report written before this (no `stacks`) diffs
+as before, with no flamegraph.
+
 ### From ckb-testtool tests (ckb-script-templates projects)
 
 A project made from

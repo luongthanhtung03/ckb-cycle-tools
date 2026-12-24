@@ -2,6 +2,33 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+- Differential flamegraphs: `ckb-cycles diff --flamegraph <dir>` writes one
+  SVG of base against head per script group both reports profiled
+  (`<scenario>__<selector>.svg`), and per spawned script both profiled as the
+  same script (`.vm<N>.svg`). It is a flamegraph of the head, frames matched
+  by call path and coloured by change: red where cycles rose, blue where they
+  fell, deeper with the relative change, grey where unchanged. A function on
+  one side only (new, removed, or renamed between the builds) has its own
+  colour, matched by name as the per-function table matches it, never
+  guessed. Call paths gone from the head are drawn at their base width with a
+  dashed outline. Each frame's tooltip gives base, head, Δ and Δ%; the output
+  is deterministic. `--markdown` names each file beside the group's function
+  list, and `--flamegraph-url <https url>` links it.
+- The Action uploads them as the `ckb-cycles-flamegraphs` artifact
+  (`flamegraph-artifact` input; empty turns it off, output `flamegraphs`) and
+  the PR comment links the run next to each group's per-function table.
+- `report` records the profile behind `functions`, as `stacks` on the group
+  and on each spawned script (`[stack, cycles]`, the 400 heaviest, the rest
+  merged into one `…` stack), which the flamegraphs are drawn from. Reports
+  without it diff as before.
+- API: `diffFlameTree`, `renderDiffFlameSvg`, `diffColour`,
+  `diffFrameLabel`, `DIFF_COLOURS`, `reportStacks`, `stacksOf`,
+  `REPORT_STACKS` (also in `ckb-cycle-tools/flame`), `diffFlamegraphs`,
+  `flamegraphFile`, and `MarkdownOptions.flamegraphs`.
+
 ## 1.8.0 (2026-12-09)
 
 ### Added
