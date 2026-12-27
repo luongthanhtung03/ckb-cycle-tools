@@ -12,7 +12,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   diffFlamegraphs,
   diffReports,
+  EMBED_MAX,
+  flamegraphEmbed,
   flamegraphFile,
+  rankFlamegraphs,
+  type DiffFlamegraph,
   formatMarkdown,
   type CycleReport,
   type GroupResult,
@@ -308,6 +312,41 @@ describe("diffReports and diffFlamegraphs", () => {
   });
 });
 
+describe("rankFlamegraphs and flamegraphEmbed", () => {
+  const g = (file: string, delta: number | undefined, extra: Partial<DiffFlamegraph> = {}): DiffFlamegraph => ({
+    file, scenario: "spend", group: file.replace(/\.svg$/, ""), script: "my-lock", ...(delta !== undefined && { delta }), svg: "<svg/>", ...extra,
+  });
+  const URL = "https://raw.githubusercontent.com/o/r/flames/pr-7/" + "a".repeat(40);
+
+  it("ranks groups by |Δ|, spawned scripts after them, the diff's order breaking ties", () => {
+    const list = [g("a.svg", 10), g("b.svg", -300), g("c.svg", 300), g("child.svg", 9_000, { vm: 1 }), g("d.svg", undefined)];
+    expect(rankFlamegraphs(list).map((x) => x.file)).toEqual(["b.svg", "c.svg", "a.svg", "d.svg", "child.svg"]);
+    expect(rankFlamegraphs(list, 2).map((x) => x.file)).toEqual(["b.svg", "c.svg"]);
+    expect(rankFlamegraphs(Array.from({ length: 50 }, (_, i) => g(`g${i}.svg`, i)))).toHaveLength(EMBED_MAX);
+  });
+
+  it("shows the most changed group inline, links the rest, and escapes names", () => {
+    const md = flamegraphEmbed([g("small.svg", 5), g("big.svg", -800, { percent: -40, scenario: "@alice [x](https://evil) <b>" })], URL);
+    expect(md.match(/!\[/g)).toHaveLength(1);
+    expect(md).toContain(`![Differential flamegraph of the group whose cycles changed most](${URL}/big.svg)`);
+    expect(md).toContain("Δ -800 (-40.00%)");
+    expect(md).toContain(`(${URL}/small.svg), Δ +5`);
+    expect(md).not.toContain("@alice");
+    expect(md).not.toContain("](https://evil)");
+    expect(md).not.toContain("<b>");
+  });
+
+  it("shows nothing inline when no group's cycles changed, and nothing at all for a URL that is not https", () => {
+    const md = flamegraphEmbed([g("a.svg", 0), g("b.svg", undefined)], URL);
+    expect(md).not.toContain("![");
+    expect(md).toContain("no group's cycles changed");
+    expect(md).toContain(`(${URL}/a.svg)`);
+    expect(flamegraphEmbed([g("a.svg", 5)], "http://x")).toBe("");
+    expect(flamegraphEmbed([g("a.svg", 5)], "https://x) ![y](https://z")).toBe("");
+    expect(flamegraphEmbed([], URL)).toBe("");
+  });
+});
+
 describe("ckb-cycles diff --flamegraph", { timeout: 180_000 }, () => {
   let dir = "";
   afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
@@ -334,6 +373,26 @@ describe("ckb-cycles diff --flamegraph", { timeout: 180_000 }, () => {
     // A URL that is not https, or one without a directory, is a usage error.
     expect(cli("diff", "base.json", "head.json", "--flamegraph", "out", "--flamegraph-url", "http://x").status).toBe(2);
     expect(cli("diff", "base.json", "head.json", "--flamegraph-url", "https://x").status).toBe(2);
+  });
+
+  it("--flamegraph-embed writes the section that shows the most changed group", () => {
+    dir = mkdtempSync(join(tmpdir(), "ckb-diff-flame-"));
+    const g = (selector: string, work: number) => ({
+      selector, role: "lock", script: "my-lock", codeHash: "0x" + "1".repeat(64), hashType: "type", result: 0, cycles: work,
+      functions: [{ name: "work", self: work, total: work }],
+      stacks: [["_start;work", work]],
+    });
+    const rep = (a: number, b: number) => JSON.stringify({ tool: "ckb-cycles", version: 1, scenarios: [{ name: "spend", groups: [g("input.0.lock", a), g("input.1.lock", b)] }] });
+    writeFileSync(join(dir, "base.json"), rep(100, 100));
+    writeFileSync(join(dir, "head.json"), rep(110, 50));
+    const r = cli("diff", "base.json", "head.json", "--flamegraph", "out", "--flamegraph-embed", "https://example.com/f");
+    expect(r.status, r.stderr).toBe(0);
+    expect(readdirSync(join(dir, "out")).sort()).toEqual(["embed.md", "spend__input.0.lock.svg", "spend__input.1.lock.svg"]);
+    const md = readFileSync(join(dir, "out", "embed.md"), "utf8");
+    expect(md).toContain("](https://example.com/f/spend__input.1.lock.svg)");
+    expect(md).toContain("Δ -50 (-50.00%)");
+    expect(cli("diff", "base.json", "head.json", "--flamegraph", "out", "--flamegraph-embed", "http://x").status).toBe(2);
+    expect(cli("diff", "base.json", "head.json", "--flamegraph-embed", "https://x").status).toBe(2);
   });
 
   it("says so when neither side has a profile", () => {

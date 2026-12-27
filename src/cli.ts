@@ -2,7 +2,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, normalize } from "node:path";
 import { parseArgs } from "node:util";
-import { diffFailed, diffFlamegraphs, diffReports, formatMarkdown, formatText, termLine, termLines, type CycleReport } from "./diff.js";
+import { diffFailed, diffFlamegraphs, diffReports, flamegraphEmbed, rankFlamegraphs, formatMarkdown, formatText, termLine, termLines, type CycleReport } from "./diff.js";
 import { buildMockTransaction, mockFromTransaction } from "./mock.js";
 import { cliNodes, cliRpc, cliTimeout, nodesText, vmText } from "./cli-nodes.js";
 import { checkDebuggerPath, findDebugger } from "./debugger.js";
@@ -24,7 +24,7 @@ const USAGE = `usage: ckb-cycles <tx-hash> [--mainnet] [--rpc <url>] [--timeout 
        ckb-cycles diff <base.json> <head.json> [--markdown] [--fail-above <percent>]
                   [--fail-on-result-change] [--allow-removed] [--allow-changed-inputs] [--title <s>]
                   [--base-label <s>] [--head-label <s>] [--flamegraph <dir>]
-                  [--flamegraph-url <url>]
+                  [--flamegraph-url <url>] [--flamegraph-embed <url>]
        ckb-cycles mock <tx-hash> | --file <tx.json>  [-o <mock.json>] [--mainnet] [--rpc <url>]
                   [--timeout <s>]
        ckb-cycles scan <mocks-dir> [--binaries <dir>] [-o <cycles.json>] [--functions]
@@ -106,7 +106,7 @@ Exit codes: 0 every script accepts (and the sum matches the node's)
                is a note otherwise. A report without a manifest is a note.
                --flamegraph <dir> writes a differential flamegraph per group
                that both reports profiled (a symbols build or map; reports
-               written after 1.8.0), and per spawned script both profiled as
+               written by 1.9.0 or later), and per spawned script both profiled as
                the same script: <dir>/<scenario>__<selector>.svg (.vm<N>.svg), one SVG
                of base against head. Width is head cycles; a frame is red
                where its cycles rose, blue where they fell (deeper with the
@@ -117,7 +117,11 @@ Exit codes: 0 every script accepts (and the sum matches the node's)
                are drawn at base width with a dashed outline. --markdown then
                names each file beside the group's functions;
                --flamegraph-url <https url> links them (the Action passes
-               the workflow run)
+               the workflow run). --flamegraph-embed <https url> writes
+               the most changed first, at most 40, and <dir>/embed.md: a
+               markdown section showing the flamegraph of the group whose
+               cycles changed most as an image, <url>/<file>, and linking
+               the others (the comment Action's flamegraph-branch)
   mock         saves a transaction as a ckb-debugger mock transaction, every cell
                it touches included, so a scenario can replay it with no node
   scan         writes a cycles.json from the mock transactions a test suite wrote
@@ -292,6 +296,7 @@ async function diffCommand(args: string[]): Promise<number> {
       title: { type: "string" },
       flamegraph: { type: "string" },
       "flamegraph-url": { type: "string" },
+      "flamegraph-embed": { type: "string" },
     },
   });
   if (positionals.length !== 2) {
@@ -318,6 +323,15 @@ async function diffCommand(args: string[]): Promise<number> {
     console.error("error: --flamegraph-url needs --flamegraph <dir>");
     return 2;
   }
+  const embed = values["flamegraph-embed"];
+  if (embed !== undefined && !/^https:\/\/[^\s()<>"'`\\]+$/.test(embed)) {
+    console.error("error: --flamegraph-embed expects an https URL");
+    return 2;
+  }
+  if (embed !== undefined && values.flamegraph === undefined) {
+    console.error("error: --flamegraph-embed needs --flamegraph <dir>");
+    return 2;
+  }
   const diff = diffReports(await readReport(positionals[0]), await readReport(positionals[1]), options);
   const labels = {
     ...(values["base-label"] && { baseLabel: values["base-label"] }),
@@ -326,15 +340,18 @@ async function diffCommand(args: string[]): Promise<number> {
   let flamegraphs = 0;
   if (values.flamegraph !== undefined) {
     const dir = shownPath(values.flamegraph);
-    const graphs = diffFlamegraphs(diff, labels);
+    const all = diffFlamegraphs(diff, labels);
+    // Embedded: the most changed first, at most EMBED_MAX, and the section that shows them.
+    const graphs = embed === undefined ? all : rankFlamegraphs(all);
     if (graphs.length) await mkdir(dir, { recursive: true });
     for (const g of graphs) await writeFile(join(dir, g.file), g.svg + "\n");
+    if (embed !== undefined && graphs.length) await writeFile(join(dir, "embed.md"), flamegraphEmbed(all, embed) + "\n");
     flamegraphs = graphs.length;
     // On stderr: stdout is the report (the Action writes it to the comment).
     console.error(
       graphs.length
         ? `wrote ${graphs.length} differential flamegraph${graphs.length === 1 ? "" : "s"} to ${dir}`
-        : "no differential flamegraph: no group has a profile (stacks: a report written after 1.8.0, with a symbols build or map) on both sides",
+        : "no differential flamegraph: no group has a profile (stacks: a report written by 1.9.0 or later, with a symbols build or map) on both sides",
     );
   }
   console.log(

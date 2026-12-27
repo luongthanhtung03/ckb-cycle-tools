@@ -308,7 +308,11 @@ script: the spawning script's frames and one `--vm-id` replay per spawned VM),
   (`DiffFlamegraph`: one SVG per group both reports profiled, and per spawned
   script both profiled as the same script), `flamegraphFile(scenario, group, vm?)`
   (its file name). `formatMarkdown`'s `flamegraphs: { url? }` names each
-  file beside the group's functions.
+  file beside the group's functions. `rankFlamegraphs(graphs, max?)` orders
+  them most changed first (groups by |Δ|, then spawned scripts; at most
+  `EMBED_MAX`, 40), and `flamegraphEmbed(graphs, baseUrl)` writes the
+  markdown section that shows the first as an image (`<baseUrl>/<file>`)
+  and links the rest, what the comment Action's `flamegraph-branch` adds.
 - Diff pieces: `childDeltas`, `functionDeltas`, `resultLabel`,
   `manifestLines`, `CHILDREN_FOOTNOTE`, `COMMENT_MARKER`, `FUNCTION_LIMIT`
   (15), `FUNCTIONS_SHOWN` (10), `INPUTS_CHANGED`.

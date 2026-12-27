@@ -78,6 +78,8 @@ export {
   diffFailed,
   diffFlamegraphs,
   diffReports,
+  EMBED_MAX,
+  flamegraphEmbed,
   flamegraphFile,
   formatMarkdown,
   formatText,
@@ -86,6 +88,7 @@ export {
   FUNCTIONS_SHOWN,
   INPUTS_CHANGED,
   manifestLines,
+  rankFlamegraphs,
   resultLabel,
   summarize,
 } from "./diff.js";

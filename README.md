@@ -731,6 +731,17 @@ With `--markdown`, each group's function list names its flamegraph file;
 where they are an artifact). A report written before this (no `stacks`) diffs
 as before, with no flamegraph.
 
+A PR comment cannot show a file from a workflow artifact. To see the
+flamegraph in the comment itself, next to the per-function table, set
+`flamegraph-branch` on the comment Action (`action/comment`): it renders the
+flamegraphs in the comment job from the two report JSONs, commits them to a
+branch of their own, and the comment shows the one of the group whose cycles
+changed most as an image, linking the others. It is off by default and needs
+`contents: write` in that job only; see
+[action/README.md](action/README.md#the-flamegraph-in-the-comment-flamegraph-branch).
+`diff --flamegraph <dir> --flamegraph-embed <https url>` writes that section
+(`<dir>/embed.md`) for any other host.
+
 ### From ckb-testtool tests (ckb-script-templates projects)
 
 A project made from

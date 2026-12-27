@@ -87,6 +87,9 @@ outputs:
   report:
     description: Path to the head report (JSON).
     value: ${{ steps.diff.outputs.report }}
+  base-report:
+    description: Path to the base report (JSON). With `report`, what action/comment's flamegraph-branch renders from.
+    value: ${{ steps.diff.outputs.base-report }}
   markdown:
     description: Path to the markdown diff.
     value: ${{ steps.diff.outputs.markdown }}
@@ -290,6 +293,7 @@ runs:
         cat "$out/comment.md" >> "$GITHUB_STEP_SUMMARY"
         {
           echo "report=$out/head.json"
+          echo "base-report=$out/base.json"
           echo "markdown=$out/comment.md"
           echo "failed=$([ "$code" = 1 ] && echo true || echo false)"
           if [ -n "$(ls -A "$out/flame" 2>/dev/null)" ]; then echo "flamegraphs=$out/flame"; else echo "flamegraphs="; fi

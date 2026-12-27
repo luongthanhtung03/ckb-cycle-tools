@@ -63,8 +63,9 @@ credentials, so the base must already be in the checkout.
 | `ckb-debugger-version` | `v1.1.2` | release installed when none is on PATH |
 | `ckb-debugger-sha256` | v1.1.2's (v1.1.1's is built in too) | SHA-256 of that release's `x86_64-unknown-linux-gnu` tarball; required with any other version |
 
-Outputs: `report` (head report JSON), `markdown` (the comment), `failed`,
-`flamegraphs` (the directory of differential flamegraphs, empty when none). The
+Outputs: `report` (head report JSON), `base-report` (base report JSON),
+`markdown` (the comment), `failed`, `flamegraphs` (the directory of
+differential flamegraphs, empty when none). The
 comment's markdown is at `$RUNNER_TEMP/ckb-cycles/comment.md` whenever the
 diff ran, also when a threshold then fails the step (the step's outputs may not
 be set then, so a later step reads that path).
@@ -182,7 +183,9 @@ jobs:
 
 `action/comment` takes `markdown` (the file, required), `pr` (default: the
 event's pull request), `head-sha`, `head-owner` and `head-branch` (default: the
-`workflow_run` event's, see below), `max-bytes` (default and most 262144) and
+`workflow_run` event's, see below), `max-bytes` (default and most 262144),
+`flamegraph-branch`, `base-report` and `head-report` (off by default, see
+[below](#the-flamegraph-in-the-comment-flamegraph-branch)) and
 `github-token` (default: the workflow token). The
 markdown comes from a job the PR's code ran in, so a hostile PR can make it
 say anything (as in one job). It is checked before it is posted (a regular
@@ -268,6 +271,93 @@ jobs:
 A `workflow_run` workflow runs only once it is on the default branch, so a
 pull request that adds the pair shows the report in its job summary, and the
 comments start with the next pull request after it is merged.
+
+### The flamegraph in the comment: `flamegraph-branch`
+
+By default the comment names each group's differential flamegraph and links
+the workflow run, whose artifact holds the SVGs: GitHub shows no image from an
+artifact in a comment. With `flamegraph-branch` set, `action/comment` shows the
+flamegraph of the group whose cycles changed most in the comment itself, right
+under the table and above the per-function lists, links the others, and adds
+the same section to its job summary:
+
+```yaml
+# .github/workflows/cycles.yml, the report job: upload both reports with the comment
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: cycle-report
+          path: |
+            ${{ runner.temp }}/ckb-cycles/comment.md
+            ${{ runner.temp }}/ckb-cycles/head.json
+            ${{ runner.temp }}/ckb-cycles/base.json
+          if-no-files-found: ignore
+          retention-days: 1
+```
+
+```yaml
+# .github/workflows/cycles-comment.yml (or the comment job above)
+    permissions:
+      actions: read                 # the other run's artifact (workflow_run only)
+      pull-requests: write
+      contents: write               # the flamegraph branch: this job only
+    steps:
+      # … download-artifact as above …
+      - if: steps.download.outcome == 'success'
+        uses: luongthanhtung03/ckb-cycle-tools/action/comment@<commit-sha>
+        with:
+          markdown: ${{ runner.temp }}/cycle-report/comment.md
+          flamegraph-branch: ckb-cycles-flamegraphs
+          base-report: ${{ runner.temp }}/cycle-report/base.json
+          head-report: ${{ runner.temp }}/cycle-report/head.json
+```
+
+What it does, and why it is safe in the job that holds a write token:
+
+- Only in `action/comment`, in a job that runs no code from the pull request.
+  Never give `contents: write` to the job that runs the PR's build (the main
+  Action's): that is why the main Action has no such input.
+- The SVGs are not taken from the PR's job. That job hands over the two report
+  JSONs (data, as the markdown is: regular files of at most 32 MiB), and this
+  job renders the flamegraphs with the Action's own ckb-cycles, built from the
+  pinned Action's checkout, in a step with no token. Every name in them is
+  escaped by the renderer, and before anything is committed each file is
+  checked against what the renderer writes (`action/comment/check-svg.mjs`):
+  a file name of letters, digits, `.`, `_` and `-`; at most 1 MiB and 40
+  files; only the `svg`, `g`, `rect`, `text` and `title` elements with the
+  renderer's own attributes; no script, `foreignObject`, image, link, event
+  handler, `url(…)`, entity, comment or DOCTYPE. One file that fails stops
+  them all.
+- They go to `flamegraph-branch` under `pr-<number>/<head sha>/`, through the
+  Git data API (blobs, a tree, a commit, a fast-forward of the branch): no
+  checkout, no git credentials on disk, the token handed to `gh` as in the
+  comment step. A branch that does not exist is created with no history (an
+  orphan). The default branch is refused, and so is a branch with anything
+  but `pr-<n>/` directories at its root, so a typo cannot write into your
+  code. Each push of the PR gets its own directory: the image URL changes with
+  the commit, so no cached image of an older push is shown.
+- A token that cannot write (no `contents: write`, or a fork's PR under
+  `pull_request`, whose token is read-only) gets a warning, and the comment
+  is posted without the image. A comment that would pass GitHub's size limit
+  with the section is posted without it too.
+- The image is embedded from
+  `https://raw.githubusercontent.com/<owner>/<repo>/<branch>/pr-<n>/<sha>/<file>.svg`.
+  raw.githubusercontent.com serves `.svg` as `image/svg+xml`, with
+  `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline';
+  sandbox` (checked with `curl -I`, 27 Dec 2026), and GitHub's image proxy
+  (Camo), which every image in a comment goes through, accepts that type
+  ([Camo's mime types](https://github.com/atmos/camo/blob/master/mime-types.json))
+  up to 5 MiB and up to 4 redirects
+  ([server.coffee](https://github.com/atmos/camo/blob/master/server.coffee)).
+  The `github.com/<o>/<r>/blob/<branch>/<file>?raw=true` form also ends there,
+  but through two redirects (to `/raw/refs/heads/…`, then to
+  raw.githubusercontent.com), so the direct URL is used. Camo fetches without
+  credentials, so in a private repository the image does not show
+  ([GitHub: about anonymized URLs](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-anonymized-urls)):
+  use it in public repositories.
+- The branch keeps every push's flamegraphs (a few hundred KB each). Delete
+  old `pr-<n>/` directories, or the whole branch, when you like: the next run
+  creates it again.
 
 ## cycles.json
 

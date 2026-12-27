@@ -152,7 +152,7 @@ export interface GroupResult {
    */
   functions?: FunctionResult[];
   /**
-   * The profile behind `functions` (added after 1.8.0): `[stack, cycles]`,
+   * The profile behind `functions` (added in 1.9.0): `[stack, cycles]`,
    * frames joined by `;`, heaviest first, at most REPORT_STACKS (the lighter
    * ones merged into one `…` stack). What a diff draws its differential
    * flamegraph from.
@@ -213,7 +213,7 @@ export interface ChildResult {
    * its binary has a symbols build or kept its own `.symtab`.
    */
   functions?: FunctionResult[];
-  /** Its profile, as a group's `stacks` (added after 1.8.0). */
+  /** Its profile, as a group's `stacks` (added in 1.9.0). */
   stacks?: [string, number][];
   functionsWarning?: string;
   /**
@@ -1090,6 +1090,12 @@ export interface DiffFlamegraph {
   group: string;
   /** Set for a spawned script's own profile. */
   vm?: number;
+  /** The group's script name (the spawned script's, with `vm`). */
+  script: string;
+  /** Head minus base cycles: the group's (its row's `delta`), or the spawned script's profiled cycles. */
+  delta?: number;
+  /** The group's Δ% (its row's `percent`); not set for a spawned script. */
+  percent?: number;
   svg: string;
 }
 
@@ -1106,17 +1112,90 @@ export function diffFlamegraphs(diff: CycleDiff, options: { baseLabel?: string; 
   for (const r of diff.rows) {
     if (r.flame) {
       const svg = renderDiffFlameSvg(diffFlameTree(r.flame.base, r.flame.head, r.group), { title: `${oneLine(r.scenario)} · ${oneLine(r.group)} (${oneLine(r.script)})${vs}` });
-      out.push({ file: flamegraphFile(r.scenario, r.group), scenario: r.scenario, group: r.group, svg });
+      out.push({
+        file: flamegraphFile(r.scenario, r.group),
+        scenario: r.scenario,
+        group: r.group,
+        script: r.script,
+        ...(r.delta !== undefined && { delta: r.delta }),
+        ...(r.percent !== undefined && { percent: r.percent }),
+        svg,
+      });
     }
     for (const c of r.children ?? []) {
       if (!c.flame) continue;
       const svg = renderDiffFlameSvg(diffFlameTree(c.flame.base, c.flame.head, `vm ${c.vm}`), {
         title: `${oneLine(r.scenario)} · ${oneLine(r.group)} · vm ${c.vm} (${oneLine(c.script)})${vs}`,
       });
-      out.push({ file: flamegraphFile(r.scenario, r.group, c.vm), scenario: r.scenario, group: r.group, vm: c.vm, svg });
+      out.push({
+        file: flamegraphFile(r.scenario, r.group, c.vm),
+        scenario: r.scenario,
+        group: r.group,
+        vm: c.vm,
+        script: c.script,
+        ...(c.delta !== undefined && { delta: c.delta }),
+        svg,
+      });
     }
   }
   return out;
+}
+
+/** The most flamegraphs an embedded section names (the one shown inline included). */
+export const EMBED_MAX = 40;
+
+/**
+ * The differential flamegraphs a PR comment can show, most changed first: the
+ * groups' own by |Δ| (spawned scripts' after them, by |Δ| too), the order of
+ * the diff's rows breaking ties. At most `max` (EMBED_MAX).
+ */
+export function rankFlamegraphs(graphs: DiffFlamegraph[], max = EMBED_MAX): DiffFlamegraph[] {
+  const size = (g: DiffFlamegraph) => Math.abs(g.delta ?? 0);
+  return graphs
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => Number(a.g.vm !== undefined) - Number(b.g.vm !== undefined) || size(b.g) - size(a.g) || a.i - b.i)
+    .slice(0, Math.max(0, max))
+    .map(({ g }) => g);
+}
+
+/**
+ * A markdown section for a PR comment: the flamegraph of the group whose
+ * cycles changed most (the first of rankFlamegraphs, when its |Δ| is not 0)
+ * as an inline image, `<base>/<file>`, and links to the others. `base` is an
+ * https URL where the files are served as images (the Action's
+ * flamegraph-branch: raw.githubusercontent.com). Names are escaped as in the
+ * rest of the comment. Empty for no graphs or a URL that is not https.
+ */
+export function flamegraphEmbed(graphs: DiffFlamegraph[], base: string): string {
+  const ranked = rankFlamegraphs(graphs);
+  if (!ranked.length || !/^https:\/\/[^\s()<>"'`\\]+$/.test(base)) return "";
+  const url = (g: DiffFlamegraph) => `${base.replace(/\/+$/, "")}/${encodeURIComponent(g.file)}`;
+  const name = (g: DiffFlamegraph) => `${md(g.scenario)} · ${code(g.group)}${g.vm === undefined ? "" : ` · vm ${g.vm}`} (${md(g.script)})`;
+  const change = (g: DiffFlamegraph) => (g.delta === undefined ? "" : `, Δ ${signed(g.delta)}${g.percent === undefined ? "" : ` (${pct(g.percent)})`}`);
+  const top = ranked[0].delta ? ranked[0] : undefined;
+  const rest = ranked.filter((g) => g !== top);
+  const out = top
+    ? [
+        `**Where the cycles changed**: ${name(top)}${change(top)}`,
+        "",
+        `![Differential flamegraph of the group whose cycles changed most](${url(top)})`,
+        "",
+        "<sub>Differential flamegraph, base against head: width is head cycles; red rose, blue fell (deeper with the relative change), grey unchanged, matched by call path; pink only in the head, yellow only in the base.</sub>",
+        "",
+      ]
+    : ["**Differential flamegraphs** (no group's cycles changed):", ""];
+  if (rest.length) {
+    out.push(
+      `<details><summary>${top ? "The other " : ""}${rest.length} differential flamegraph${rest.length === 1 ? "" : "s"}</summary>`,
+      "",
+      ...rest.map((g) => `- [${name(g)}](${url(g)})${change(g)}`),
+      ...(graphs.length > ranked.length ? [`- and ${graphs.length - ranked.length} more, in the workflow run's artifact`] : []),
+      "",
+      "</details>",
+      "",
+    );
+  }
+  return out.join("\n");
 }
 
 /** The hidden marker that identifies the sticky comment, so it is updated instead of duplicated. */

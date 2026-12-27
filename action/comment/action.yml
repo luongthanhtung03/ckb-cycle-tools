@@ -35,8 +35,25 @@ inputs:
       itself under 60,000 characters (GitHub refuses a comment over 65,536); this
       bounds what a hostile artifact can make the job read. A larger one is not posted.
     default: "262144"
+  flamegraph-branch:
+    description: >
+      A branch of this repository for the differential flamegraphs: when set, the
+      flamegraph of the group whose cycles changed most is shown in the comment (and
+      this job's summary), the others linked. They are rendered in this job from
+      base-report and head-report, committed to this branch under pr-<n>/<head sha>/
+      (created as an orphan branch if it does not exist) and embedded from
+      raw.githubusercontent.com. Needs `contents: write`; never the default branch.
+      Public repositories only (GitHub's image proxy fetches without credentials).
+      Empty (default): off.
+    default: ""
+  base-report:
+    description: With flamegraph-branch, the base report JSON (the main Action's `base-report` output, downloaded).
+    default: ""
+  head-report:
+    description: With flamegraph-branch, the head report JSON (the main Action's `report` output, downloaded).
+    default: ""
   github-token:
-    description: Token for the comment. Needs pull-requests write.
+    description: Token for the comment. Needs pull-requests write (and contents write with flamegraph-branch).
     default: ${{ github.token }}
 
 runs:
@@ -139,6 +156,160 @@ runs:
           echo "pr=$PR"
           echo "body=$body"
         } >> "$GITHUB_OUTPUT"
+
+    # flamegraph-branch: the differential flamegraph of the group whose cycles changed
+    # most, inline in the comment. A comment cannot show an artifact's file, so the SVGs
+    # go in a branch of this repository and the comment embeds their
+    # raw.githubusercontent.com URL (served as image/svg+xml, which GitHub's image proxy
+    # passes). They are rendered here, by this Action's own ckb-cycles, from the two
+    # report JSONs: the PR's job never supplies an SVG, only data.
+    - name: Build ckb-cycles for the flamegraphs
+      id: build
+      if: inputs.flamegraph-branch != '' && steps.check.outputs.pr != ''
+      shell: bash
+      working-directory: ${{ github.action_path }}/../..
+      run: |
+        node -e 'if (+process.versions.node.split(".")[0] < 20) { console.error("::error::ckb-cycles needs Node 20 or later"); process.exit(1) }'
+        npm ci --workspaces=false --no-audit --no-fund
+        npm run build
+        echo "cli=$PWD/dist/cli.js" >> "$GITHUB_OUTPUT"
+
+    # No token in this step. The reports are the PR's data: regular files of bounded
+    # size, read by the diff as it reads any report (names escaped, malformed parts dropped).
+    - name: Render the differential flamegraphs
+      id: render
+      if: steps.build.outputs.cli != ''
+      shell: bash
+      env:
+        CLI: ${{ steps.build.outputs.cli }}
+        CHECK_SVG: ${{ github.action_path }}/check-svg.mjs
+        BRANCH: ${{ inputs.flamegraph-branch }}
+        BASE_REPORT: ${{ inputs.base-report }}
+        HEAD_REPORT: ${{ inputs.head-report }}
+        REPO: ${{ github.repository }}
+        PR: ${{ steps.check.outputs.pr }}
+        HEAD_SHA: ${{ inputs.head-sha || github.event.pull_request.head.sha }}
+      run: |
+        skip() { echo "::warning::$1; the comment links no flamegraph inline"; exit 0; }
+        # A branch name that is a plain path in a URL and a ref: no "..", no "//", no ".lock".
+        if [ ${#BRANCH} -gt 100 ] || ! [[ $BRANCH =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
+          || [[ $BRANCH == *..* || $BRANCH == *//* || $BRANCH == */ || $BRANCH == *.lock || $BRANCH == */.* ]]; then
+          skip "flamegraph-branch is not a branch name this Action writes to (letters, digits, . _ - /)"
+        fi
+        case $PR in '' | *[!0-9]*) skip "no pull request number" ;; esac
+        if ! [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]]; then skip "no head commit to file the flamegraphs under (head-sha)"; fi
+        for f in "$BASE_REPORT" "$HEAD_REPORT"; do
+          if [ -z "$f" ] || [ ! -f "$f" ] || [ -L "$f" ]; then skip "no report at '${f}' (base-report and head-report: the main Action's base-report and report outputs, downloaded)"; fi
+          if [ "$(wc -c < "$f")" -gt 33554432 ]; then skip "$f is over 32 MiB"; fi
+        done
+        out=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ckb-flame.XXXXXXXX")
+        url="https://raw.githubusercontent.com/$REPO/$BRANCH/pr-$PR/$HEAD_SHA"
+        set +e
+        node "$CLI" diff "$BASE_REPORT" "$HEAD_REPORT" --flamegraph "$out" --flamegraph-embed "$url" > /dev/null
+        code=$?
+        set -e
+        if [ "$code" -gt 1 ]; then skip "the diff of the two reports failed"; fi
+        if [ ! -s "$out/embed.md" ]; then skip "no group has a profile on both sides (a symbols build or map)"; fi
+        if ! why=$(node "$CHECK_SVG" "$out" 2>&1); then skip "the flamegraphs did not pass the check (${why//[$'\r\n']/ })"; fi
+        {
+          echo "dir=$out"
+          echo "head-sha=$HEAD_SHA"
+        } >> "$GITHUB_OUTPUT"
+
+    # Writes to the repository: only with a token that has contents: write, only to
+    # flamegraph-branch (never the default branch, never a branch with anything but
+    # pr-<n>/ directories in it), and only new files, through the API: no checkout,
+    # no git credentials on disk. A token that cannot write (a fork's PR under
+    # pull_request) gets a warning and the comment without the image.
+    - name: Commit the flamegraphs and show one in the comment
+      if: steps.render.outputs.dir != ''
+      shell: /bin/bash --noprofile --norc -p -eo pipefail {0}
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH: ${{ steps.tools.outputs.gh }}
+        REPO: ${{ github.repository }}
+        BRANCH: ${{ inputs.flamegraph-branch }}
+        PR: ${{ steps.check.outputs.pr }}
+        HEAD_SHA: ${{ steps.render.outputs.head-sha }}
+        DIR: ${{ steps.render.outputs.dir }}
+        BODY: ${{ steps.check.outputs.body }}
+        PROXY_HTTPS: ${{ steps.tools.outputs.https-proxy }}
+        PROXY_HTTP: ${{ steps.tools.outputs.http-proxy }}
+        PROXY_NO: ${{ steps.tools.outputs.no-proxy }}
+        CERT_FILE: ${{ steps.tools.outputs.ssl-cert-file }}
+        CERT_DIR: ${{ steps.tools.outputs.ssl-cert-dir }}
+        BASH_ENV: ""
+        ENV: ""
+        LD_PRELOAD: ""
+        LD_LIBRARY_PATH: ""
+        LD_AUDIT: ""
+      run: |
+        export PATH=/usr/bin:/bin
+        skip() { echo "::warning::$1; the comment shows no flamegraph inline"; exit 0; }
+        if [ -z "$GH" ]; then skip "gh is not on PATH"; fi
+        # As the render step checked them: they go into URLs, JSON and a jq program.
+        [[ $BRANCH =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $BRANCH != *..* ]] || skip "flamegraph-branch is not a branch name this Action writes to"
+        [[ $PR =~ ^[0-9]+$ && $HEAD_SHA =~ ^[0-9a-f]{40}$ ]] || skip "no pull request or head commit"
+        if [ ! -f "$BODY" ] || [ -L "$BODY" ]; then skip "no comment to add the flamegraph to"; fi
+        embed="$DIR/embed.md"
+        # GitHub refuses a comment over 65,536 characters: the report keeps under 60,000.
+        if [ $(($(wc -c < "$BODY") + $(wc -c < "$embed"))) -gt 65000 ]; then skip "the comment would pass GitHub's size limit"; fi
+        cfg=$(mktemp -d /tmp/ckb-gh.XXXXXXXX)
+        trap 'rm -rf "$cfg"' EXIT
+        gh() {
+          /usr/bin/env -i PATH=/usr/bin:/bin HOME="$cfg" GH_CONFIG_DIR="$cfg" GH_TOKEN="$GH_TOKEN" \
+            GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 \
+            HTTPS_PROXY="$PROXY_HTTPS" https_proxy="$PROXY_HTTPS" HTTP_PROXY="$PROXY_HTTP" http_proxy="$PROXY_HTTP" \
+            NO_PROXY="$PROXY_NO" no_proxy="$PROXY_NO" SSL_CERT_FILE="$CERT_FILE" SSL_CERT_DIR="$CERT_DIR" \
+            "$GH" "$@"
+        }
+        default=$(gh api "repos/$REPO" --jq .default_branch) || skip "could not read the repository"
+        if [ "$BRANCH" = "$default" ]; then skip "flamegraph-branch is the default branch: give the flamegraphs a branch of their own"; fi
+        # One blob per file; the first that cannot be written is a token without contents: write.
+        entries=
+        for f in "$DIR"/*.svg; do
+          name=${f##*/}
+          case $name in *[!A-Za-z0-9._-]*) skip "$name is not a flamegraph's name" ;; esac
+          { printf '{"encoding":"base64","content":"'; base64 -w0 "$f"; printf '"}'; } > "$cfg/blob.json"
+          sha=$(gh api -X POST "repos/$REPO/git/blobs" --input "$cfg/blob.json" --jq .sha) \
+            || skip "could not write to the repository (the job needs permissions: contents: write)"
+          entries="$entries${entries:+,}{\"path\":\"pr-$PR/$HEAD_SHA/$name\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"$sha\"}"
+        done
+        # A concurrent run may move the branch between reading it and updating it: read it again.
+        for try in 1 2 3; do
+          tip=$(gh api "repos/$REPO/git/matching-refs/heads/$BRANCH" --jq ".[] | select(.ref == \"refs/heads/$BRANCH\") | .object.sha") \
+            || skip "could not read the branch $BRANCH"
+          if [ -n "$tip" ]; then
+            tree=$(gh api "repos/$REPO/git/commits/$tip" --jq .tree.sha) || skip "could not read the branch $BRANCH"
+            other=$(gh api "repos/$REPO/git/trees/$tree" --jq '.tree[] | select((.path | test("^pr-[0-9]+$")) and .type == "tree" | not) | .path') \
+              || skip "could not read the branch $BRANCH"
+            if [ -n "$other" ]; then skip "the branch $BRANCH holds other files than pr-<n>/ directories: give the flamegraphs a branch of their own"; fi
+            printf '{"base_tree":"%s","tree":[%s]}' "$tree" "$entries" > "$cfg/tree.json"
+            parents="[\"$tip\"]"
+          else
+            printf '{"tree":[%s]}' "$entries" > "$cfg/tree.json"
+            parents="[]"
+          fi
+          newtree=$(gh api -X POST "repos/$REPO/git/trees" --input "$cfg/tree.json" --jq .sha) || skip "could not write the flamegraphs' tree"
+          printf '{"message":"ckb-cycles flamegraphs: pr-%s at %s","tree":"%s","parents":%s}' "$PR" "$HEAD_SHA" "$newtree" "$parents" > "$cfg/commit.json"
+          commit=$(gh api -X POST "repos/$REPO/git/commits" --input "$cfg/commit.json" --jq .sha) || skip "could not write the flamegraphs' commit"
+          if [ -n "$tip" ]; then
+            gh api -X PATCH "repos/$REPO/git/refs/heads/$BRANCH" -f "sha=$commit" -F force=false >/dev/null && break
+          else
+            gh api -X POST "repos/$REPO/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$commit" >/dev/null && break
+          fi
+          if [ "$try" = 3 ]; then skip "could not update the branch $BRANCH"; fi
+        done
+        # Before the function details (right under the table), or at the end.
+        at=$(grep -n -m 1 -E '^(<details>|<sub>Generated by ckb-cycles)' "$BODY" | cut -d: -f1 || true)
+        if [ -n "$at" ]; then
+          { head -n "$((at - 1))" "$BODY"; cat "$embed"; tail -n "+$at" "$BODY"; } > "$cfg/body"
+        else
+          { cat "$BODY"; echo; cat "$embed"; } > "$cfg/body"
+        fi
+        cat "$cfg/body" > "$BODY"
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$embed" >> "$GITHUB_STEP_SUMMARY" || true; fi
+        echo "committed $(ls "$DIR"/*.svg | wc -l) flamegraph(s) to $BRANCH under pr-$PR/$HEAD_SHA"
 
     - name: Post the sticky comment
       if: steps.check.outputs.pr != ''

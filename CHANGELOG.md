@@ -20,6 +20,21 @@ This project follows [semantic versioning](https://semver.org/).
 - The Action uploads them as the `ckb-cycles-flamegraphs` artifact
   (`flamegraph-artifact` input; empty turns it off, output `flamegraphs`) and
   the PR comment links the run next to each group's per-function table.
+- The flamegraph in the PR comment itself, opt-in: `action/comment` takes
+  `flamegraph-branch` (with `base-report` and `head-report`). It renders the
+  differential flamegraphs in the comment job, with the Action's own
+  ckb-cycles, from the two report JSONs (never an SVG from the PR's job),
+  checks each file against what the renderer writes, commits them through
+  the Git data API to that branch under `pr-<n>/<head sha>/` (an orphan
+  branch it creates; never the default branch, nor one with other files),
+  and shows the flamegraph of the group whose cycles changed most in the
+  comment and the job summary, from raw.githubusercontent.com, linking the
+  others. Needs `contents: write` in that job only; a token that cannot write
+  gets a warning and the comment without the image. The main Action has a
+  new `base-report` output. Off by default: nothing changes without it.
+- `diff --flamegraph <dir> --flamegraph-embed <https url>` writes the most
+  changed flamegraphs first (at most 40) and `<dir>/embed.md`, the section
+  that shows the first as an image and links the rest.
 - `report` records the profile behind `functions`, as `stacks` on the group
   and on each spawned script (`[stack, cycles]`, the 400 heaviest, the rest
   merged into one `…` stack), which the flamegraphs are drawn from. Reports
@@ -27,7 +42,9 @@ This project follows [semantic versioning](https://semver.org/).
 - API: `diffFlameTree`, `renderDiffFlameSvg`, `diffColour`,
   `diffFrameLabel`, `DIFF_COLOURS`, `reportStacks`, `stacksOf`,
   `REPORT_STACKS` (also in `ckb-cycle-tools/flame`), `diffFlamegraphs`,
-  `flamegraphFile`, and `MarkdownOptions.flamegraphs`.
+  `flamegraphFile`, `rankFlamegraphs`, `flamegraphEmbed`, `EMBED_MAX`, and
+  `MarkdownOptions.flamegraphs`; `DiffFlamegraph` carries the group's
+  `script`, `delta` and `percent`.
 
 ## 1.8.0 (2026-12-09)
 
