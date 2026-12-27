@@ -2,7 +2,7 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
-## 1.9.1 (unreleased)
+## 1.9.1 (2026-12-28)
 
 ### Fixed
 - A differential flamegraph's header now gives the group's measured cycles,
