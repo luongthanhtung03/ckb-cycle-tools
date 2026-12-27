@@ -2,7 +2,7 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 1.9.0 (2026-12-28)
 
 ### Added
 - Differential flamegraphs: `ckb-cycles diff --flamegraph <dir>` writes one
