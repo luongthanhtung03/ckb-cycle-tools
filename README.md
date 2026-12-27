@@ -725,8 +725,14 @@ drawn as a flamegraph of the head, root at the bottom, and coloured by change:
 - Width is head cycles. Call paths gone from the head are drawn after their
   siblings at their base width, with a dashed outline, so what went away is
   in the same picture.
-- Every frame's tooltip gives base, head, Δ and Δ%. The same two reports
-  always give the same bytes.
+- The header gives the group's measured cycles, Δ and Δ%, the same numbers
+  as the table. The frames sum to the profiled cycles, which leave out what
+  no frame is charged with (loading the script, syscall overhead), so when
+  they differ the header says so: `base 98,938 → head 491,864 cycles
+  (Δ +392,926, +397.14%) · frames cover 94,859 → 487,777`. A spawned
+  script's header is its profiled cycles, as in the spawned-scripts table.
+- Every frame's tooltip gives base, head, Δ and Δ% (two decimals, as the
+  table). The same two reports always give the same bytes.
 
 With `--markdown`, each group's function list names its flamegraph file;
 `--flamegraph-url <https url>` links it (the Action links the workflow run,

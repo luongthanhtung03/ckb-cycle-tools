@@ -564,7 +564,9 @@ describe.skipIf(!bash)("action.yml: informational", { timeout: 60_000 }, () => {
     expect(diff.status).toBe(0);
     expect(posix(diff.outputs.flamegraphs)).toBe(posix(join(dir, "ckb-cycles", "flame")));
     const svg = readFileSync(join(out, "flame", "spend__input.0.lock.svg"), "utf8");
-    expect(svg).toContain("Δ +500 (+50.0%)");
+    expect(svg).toContain("Δ +500 (+50.00%)");
+    // The header is the group's measured cycles, as the table: here every cycle is in a frame.
+    expect(svg).toContain("base 1,100 → head 1,600 cycles (Δ +500, +45.45%)</text>");
     const comment = readFileSync(join(out, "comment.md"), "utf8");
     expect(comment).toContain("Differential flamegraph: <code>spend__input.0.lock.svg</code> in [the run's flamegraphs](https://github.com/o/r/actions/runs/42)");
     // The upload step: the pinned action, given the directory the Diff step wrote, and only when it wrote one.

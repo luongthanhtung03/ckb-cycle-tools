@@ -24,6 +24,7 @@ import {
 import {
   DIFF_COLOURS,
   diffColour,
+  diffFlameHeader,
   diffFlameTree,
   diffFrameLabel,
   OTHER_STACKS,
@@ -189,10 +190,22 @@ describe("diffColour and diffFrameLabel", () => {
     expect(diffColour(node(5, 0, "base-only"))).toBe(DIFF_COLOURS.baseOnly);
   });
 
+  it("the header: measured totals at the table's precision, then the frames' when they differ", () => {
+    const t = { base: 94_859n, head: 487_777n };
+    expect(diffFlameHeader(t)).toBe("base 94,859 → head 487,777 cycles (Δ +392,918, +414.21%)");
+    expect(diffFlameHeader(t, { base: 98_938, head: 491_864 })).toBe("base 98,938 → head 491,864 cycles (Δ +392,926, +397.14%) · frames cover 94,859 → 487,777");
+    expect(diffFlameHeader(t, { base: 94_859, head: 487_777 })).toBe(diffFlameHeader(t));
+    expect(diffFlameHeader({ base: 100n, head: 100n })).toBe("base 100 → head 100 cycles (Δ 0, 0%)");
+    expect(diffFlameHeader({ base: 1_000_000n, head: 1_000_001n })).toBe("base 1,000,000 → head 1,000,001 cycles (Δ +1, +<0.01%)");
+    expect(diffFlameHeader({ base: 0n, head: 5n })).toBe("base 0 → head 5 cycles (Δ +5, new)");
+    // A measured side that is not a whole number is not used.
+    expect(diffFlameHeader(t, { base: 1.5, head: 2 })).toBe(diffFlameHeader(t));
+  });
+
   it("says both sides, the change and what the frame is", () => {
     const n = (base: number, head: number, kind: DiffFlameNode["kind"] = "both"): DiffFlameNode => ({ name: "f", width: 0n, children: [], ...node(base, head, kind) });
-    expect(diffFrameLabel(n(1000, 1500))).toBe("f — base 1,000, head 1,500, Δ +500 (+50.0%)");
-    expect(diffFrameLabel(n(1500, 1000))).toBe("f — base 1,500, head 1,000, Δ -500 (-33.3%)");
+    expect(diffFrameLabel(n(1000, 1500))).toBe("f — base 1,000, head 1,500, Δ +500 (+50.00%)");
+    expect(diffFrameLabel(n(1500, 1000))).toBe("f — base 1,500, head 1,000, Δ -500 (-33.33%)");
     expect(diffFrameLabel(n(0, 7, "head-only"))).toBe("f — base 0, head 7, Δ +7 (new) · only in head");
     expect(diffFrameLabel(n(7, 0, "base-only"))).toContain("only in base (drawn at base width)");
     expect(diffFrameLabel(n(0, 7))).toContain("new call path");
@@ -213,7 +226,7 @@ describe("renderDiffFlameSvg", () => {
     expect(svg).toContain("&lt;impl [u8; 32]&gt;");
     expect(svg).toContain("a&amp;b");
     expect(svg).toContain("&quot;q&quot;");
-    expect(svg).toContain("spend · &lt;input.0.lock&gt; · base 15 → head 25 cycles (Δ +10, +66.7%)");
+    expect(svg).toContain("spend · &lt;input.0.lock&gt; · base 15 → head 25 cycles (Δ +10, +66.67%)</text>");
     expect(svg.match(/<g data-level/g)!.length).toBe(svg.match(/<title>/g)!.length);
     for (const label of ["rose", "fell", "unchanged", "only in head", "only in base"]) expect(svg).toContain(`>${label}</text>`);
     // The frame gone from the head has a dashed outline.
@@ -258,7 +271,30 @@ describe("diffReports and diffFlamegraphs", () => {
     expect(d.rows[0].flame).toEqual({ base: folded([["_start;work", 100]]), head: folded([["_start;work", 150]]) });
     const graphs = diffFlamegraphs(d, { baseLabel: "abc1234", headLabel: "def5678" });
     expect(graphs.map((g) => g.file)).toEqual(["spend__input.0.lock.svg"]);
-    expect(graphs[0].svg).toContain("spend · input.0.lock (my-lock) · abc1234 → def5678 · base 100 → head 150 cycles");
+    // The header has the group's measured cycles, Δ and Δ% (the table's), then what the frames cover.
+    expect(graphs[0].svg).toContain(
+      "spend · input.0.lock (my-lock) · abc1234 → def5678 · base 110 → head 160 cycles (Δ +50, +45.45%) · frames cover 100 → 150</text>",
+    );
+    expect(formatMarkdown(d)).toContain("| 110 | 160 | +50 | +45.45% |");
+  });
+
+  it("the header matches the table for a real PR's numbers, and a spawned script's is its profiled cycles", () => {
+    // ckb-cycles-example PR 1: tests.test_long_secret, 4,079 cycles of loading and syscalls in no frame.
+    const d = diffReports(
+      report(group([["_start;verify", 94_859]], { cycles: 98_938 })),
+      report(group([["_start;verify", 487_777]], { cycles: 491_864 })),
+    );
+    expect(formatMarkdown(d)).toContain("| 98,938 | 491,864 | +392,926 | +397.14% |");
+    expect(diffFlamegraphs(d)[0].svg).toContain("· base 98,938 → head 491,864 cycles (Δ +392,926, +397.14%) · frames cover 94,859 → 487,777</text>");
+    // The frames still sum to the profiled cycles: widths are not stretched to the measured total.
+    const tree = diffFlameTree(d.rows[0].flame!.base, d.rows[0].flame!.head);
+    expect([tree.base, tree.head, tree.width]).toEqual([94_859n, 487_777n, 487_777n]);
+    const child = { vm: 1, parent: 0, script: "child", result: 0, functions: [] };
+    const spawned = diffReports(
+      report(group([["_start;spawn", 10]], { spawned: 1, profiled: 10, children: [{ ...child, profiled: 100, stacks: [["_start;child_work", 100]] }] })),
+      report(group([["_start;spawn", 10]], { spawned: 1, profiled: 10, children: [{ ...child, profiled: 80, stacks: [["_start;child_work", 80]] }] })),
+    );
+    expect(diffFlamegraphs(spawned)[1].svg).toContain("vm 1 (child) · base 100 → head 80 cycles (Δ -20, -20.00%)</text>");
   });
 
   it("draws nothing without a profile on both sides, or for a base that was not compared", () => {

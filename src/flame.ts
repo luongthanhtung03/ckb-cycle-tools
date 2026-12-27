@@ -506,8 +506,13 @@ function inkOn(fill: string): string {
 }
 
 const signedFmt = (n: bigint) => (n > 0n ? `+${fmt(n)}` : fmt(n));
-const pctOf = (base: bigint, head: bigint) =>
-  base === 0n ? (head === 0n ? "" : " (new)") : ` (${head >= base ? "+" : ""}${((Number(head - base) / Number(base)) * 100).toFixed(1)}%)`;
+/** A change as a percentage of the base, at the diff table's precision: two decimals, `<0.01`, `0%`; `new` from a base of 0. */
+const pctText = (base: bigint, head: bigint) => {
+  if (base === 0n) return head === 0n ? "" : "new";
+  const p = (Number(head - base) / Number(base)) * 100;
+  return p === 0 ? "0%" : `${p > 0 ? "+" : "-"}${Math.abs(p) < 0.01 ? "<0.01" : Math.abs(p).toFixed(2)}%`;
+};
+const pctOf = (base: bigint, head: bigint) => (pctText(base, head) ? ` (${pctText(base, head)})` : "");
 
 /** A frame's tooltip: both sides, the change, and what kind of frame it is. */
 export function diffFrameLabel(n: DiffFlameNode): string {
@@ -525,14 +530,36 @@ export function diffFrameLabel(n: DiffFlameNode): string {
 }
 
 /**
+ * The totals line of a differential flamegraph. With `measured` (the group's
+ * cycles as the diff table has them), its totals, Δ and Δ% are the table's,
+ * and when the frames sum to less (loading and syscall cycles no frame is
+ * charged with) the frames' own totals follow: "frames cover …". Frame widths
+ * stay the profiled cycles: the graph shows where the profiled cycles went,
+ * the header what the group cost. Without `measured`, the frames' totals.
+ */
+export function diffFlameHeader(tree: Pick<DiffFlameNode, "base" | "head">, measured?: { base: number | bigint; head: number | bigint }): string {
+  const big = (n: number | bigint) => (typeof n === "bigint" ? n : Number.isSafeInteger(n) ? BigInt(n) : undefined);
+  const mb = measured && big(measured.base);
+  const mh = measured && big(measured.head);
+  const [base, head] = mb !== undefined && mh !== undefined ? [mb, mh] : [tree.base, tree.head];
+  const p = pctText(base, head);
+  const line = `base ${fmt(base)} → head ${fmt(head)} cycles (Δ ${signedFmt(head - base)}${p ? `, ${p}` : ""})`;
+  return base === tree.base && head === tree.head ? line : `${line} · frames cover ${fmt(tree.base)} → ${fmt(tree.head)}`;
+}
+
+/**
  * A self-contained SVG differential flamegraph of base against head: root at
  * the bottom, width as diffFlameTree gives it, every frame coloured by
  * diffColour, with a `<title>` tooltip (diffFrameLabel) and a legend. Frames
  * drawn at base width (gone from the head) have a dashed outline. Frames
- * narrower than `minWidth` pixels are left out. The same profiles give the
- * same bytes.
+ * narrower than `minWidth` pixels are left out. The header is diffFlameHeader
+ * (`measured`: the group's cycles, so it reads as the diff table does). The
+ * same profiles give the same bytes.
  */
-export function renderDiffFlameSvg(tree: DiffFlameNode, opts: { title?: string; width?: number; minWidth?: number } = {}): string {
+export function renderDiffFlameSvg(
+  tree: DiffFlameNode,
+  opts: { title?: string; width?: number; minWidth?: number; measured?: { base: number | bigint; head: number | bigint } } = {},
+): string {
   const width = opts.width ?? 1200;
   const minWidth = opts.minWidth ?? 0.5;
   const row = 18;
@@ -567,7 +594,6 @@ export function renderDiffFlameSvg(tree: DiffFlameNode, opts: { title?: string; 
     .replace(/y="LEVEL(\d+)"/g, (_, l) => `y="${height - 8 - (Number(l) + 1) * row}"`)
     .replace(/y="TEXT(\d+)"/g, (_, l) => `y="${height - 8 - (Number(l) + 1) * row + 12.5}"`);
   const title = escape(opts.title ?? "cycles");
-  const d = tree.head - tree.base;
   const legend: [string, string][] = [
     [DIFF_COLOURS.rose, "rose"],
     [DIFF_COLOURS.fell, "fell"],
@@ -584,7 +610,7 @@ export function renderDiffFlameSvg(tree: DiffFlameNode, opts: { title?: string; 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">`,
     `<rect width="100%" height="100%" fill="#0d1117"/>`,
-    `<text x="4" y="20" fill="#c9d1d9" font-size="13">${title} · base ${fmt(tree.base)} → head ${fmt(tree.head)} cycles (Δ ${signedFmt(d)}${pctOf(tree.base, tree.head).trim() ? `, ${pctOf(tree.base, tree.head).trim().slice(1, -1)}` : ""})</text>`,
+    `<text x="4" y="20" fill="#c9d1d9" font-size="13">${title} · ${escape(diffFlameHeader(tree, opts.measured))}</text>`,
     ...keys,
     `<text x="${lx + 6}" y="40" fill="#8b949e">width: head cycles; dashed: gone from the head, at base width</text>`,
     `<g>`,

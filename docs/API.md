@@ -282,7 +282,10 @@ profiles in one tree, frames matched by call path; width is head cycles plus
 the base cycles of call paths gone from the head), `diffColour(node)` (red
 rose, blue fell, deeper with the relative change, grey unchanged;
 `DIFF_COLOURS`), `diffFrameLabel(node)` (the tooltip),
-`renderDiffFlameSvg(tree, opts?)`. Type `DiffFrameKind`: `both`,
+`renderDiffFlameSvg(tree, opts?)` (`opts.measured`: the group's measured
+cycles on each side for the header), `diffFlameHeader(tree, measured?)` (that
+header: the measured totals, Δ and Δ% as the diff table gives them, then
+"frames cover" the profiled totals when they differ). Type `DiffFrameKind`: `both`,
 `head-only` or `base-only`, by function name across the whole profile, as
 the per-function table matches functions.
 

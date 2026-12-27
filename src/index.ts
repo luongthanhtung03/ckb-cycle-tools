@@ -45,6 +45,7 @@ export type { MapClaims } from "./elfsym.js";
 export type { SpawnedBinary } from "./spawn.js";
 export {
   diffColour,
+  diffFlameHeader,
   diffFlameTree,
   diffFrameLabel,
   DIFF_COLOURS,

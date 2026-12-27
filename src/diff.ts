@@ -1111,7 +1111,12 @@ export function diffFlamegraphs(diff: CycleDiff, options: { baseLabel?: string; 
   const out: DiffFlamegraph[] = [];
   for (const r of diff.rows) {
     if (r.flame) {
-      const svg = renderDiffFlameSvg(diffFlameTree(r.flame.base, r.flame.head, r.group), { title: `${oneLine(r.scenario)} · ${oneLine(r.group)} (${oneLine(r.script)})${vs}` });
+      // The header has the group's measured cycles, the table's numbers; the frames cover what was profiled.
+      const measured = r.base?.cycles !== undefined && r.head?.cycles !== undefined ? { base: r.base.cycles, head: r.head.cycles } : undefined;
+      const svg = renderDiffFlameSvg(diffFlameTree(r.flame.base, r.flame.head, r.group), {
+        title: `${oneLine(r.scenario)} · ${oneLine(r.group)} (${oneLine(r.script)})${vs}`,
+        ...(measured && { measured }),
+      });
       out.push({
         file: flamegraphFile(r.scenario, r.group),
         scenario: r.scenario,
@@ -1126,6 +1131,8 @@ export function diffFlamegraphs(diff: CycleDiff, options: { baseLabel?: string; 
       if (!c.flame) continue;
       const svg = renderDiffFlameSvg(diffFlameTree(c.flame.base, c.flame.head, `vm ${c.vm}`), {
         title: `${oneLine(r.scenario)} · ${oneLine(r.group)} · vm ${c.vm} (${oneLine(c.script)})${vs}`,
+        // The spawned-scripts table's numbers: each side's profiled cycles.
+        ...(c.base?.profiled !== undefined && c.head?.profiled !== undefined && { measured: { base: c.base.profiled, head: c.head.profiled } }),
       });
       out.push({
         file: flamegraphFile(r.scenario, r.group, c.vm),

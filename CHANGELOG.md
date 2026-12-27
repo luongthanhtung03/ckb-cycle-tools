@@ -2,6 +2,24 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
+## 1.9.1 (unreleased)
+
+### Fixed
+- A differential flamegraph's header now gives the group's measured cycles,
+  Δ and Δ%, the same numbers as the diff table and the PR comment, rather
+  than the sum of its profiled frames. When the frames sum to less (loading
+  and syscall cycles no frame is charged with), it says what they cover:
+  `base 98,938 → head 491,864 cycles (Δ +392,926, +397.14%) · frames cover
+  94,859 → 487,777`. Frame widths are unchanged (the profiled cycles). A
+  spawned script's header is its profiled cycles, as in the spawned-scripts
+  table. Applies to `diff --flamegraph` and to the Action's SVGs.
+- Percentages in a differential flamegraph (header and frame tooltips) have
+  the table's precision: two decimals, `<0.01%` below that.
+
+### Added
+- `diffFlameHeader(tree, measured?)`, and `measured` in
+  `renderDiffFlameSvg`'s options.
+
 ## 1.9.0 (2026-12-27)
 
 ### Added

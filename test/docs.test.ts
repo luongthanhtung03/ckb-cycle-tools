@@ -125,7 +125,18 @@ describe("README", () => {
 
 describe("CHANGELOG", () => {
   it("has the current version as its latest release", () => {
-    expect(read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+)/m)?.[1]).toBe(pkg.version);
+    expect(read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+) \((?!unreleased\))/m)?.[1]).toBe(pkg.version);
+  });
+
+  it("has at most one unreleased version, above the latest release and after it", () => {
+    const headings = [...read("CHANGELOG.md").matchAll(/^## (\d+)\.(\d+)\.(\d+) \((unreleased|[^)]*)\)/gm)];
+    const unreleased = headings.filter((h) => h[4] === "unreleased");
+    expect(unreleased.length).toBeLessThanOrEqual(1);
+    if (unreleased.length) {
+      expect(headings[0]).toBe(unreleased[0]);
+      const [a, b] = [headings[0], headings[1]].map((h) => [1, 2, 3].map((i) => Number(h[i])));
+      expect(a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).toBeGreaterThan(0);
+    }
   });
 });
 
