@@ -46,6 +46,18 @@ This project follows [semantic versioning](https://semver.org/).
   `MarkdownOptions.flamegraphs`; `DiffFlamegraph` carries the group's
   `script`, `delta` and `percent`.
 
+### Fixed
+- `ckb-cycles scan` (and `bench`) write each scenario's `binaries`: only the
+  binaries its own mock deploys (`[]` when none). Before, every binary was
+  offered to every scenario, and the report warned "binary X matches no cell
+  dep in this scenario" for each scenario and binary its test did not use: on
+  a real multi-contract project, 728 warnings, which the PR comment folded
+  into "728 scenario warnings left out", hiding the real ones. A hand-written
+  cycles.json without the lists warns as before. A scenario's manifest inputs
+  include its list, so a report from an older scan's cycles.json is not
+  compared with one from the new; regenerate both (with the Action's
+  `base-config: head`, as for scan, one cycles.json measures both sides).
+
 ## 1.8.0 (2026-12-09)
 
 ### Added

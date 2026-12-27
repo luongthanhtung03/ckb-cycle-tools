@@ -7,7 +7,10 @@
  * file. Each file in the binaries directory (a ckb-script-templates project's
  * `build/release`) whose data hash is the data of a code cell dep in some mock
  * becomes a binary, matched by that hash, with `<name>.debug` beside it as its
- * symbols build.
+ * symbols build. Each scenario lists, as its `binaries`, the ones its own
+ * mock deploys, so the report offers a scenario only the binaries it runs and
+ * says nothing about the others (a binary offered to every scenario that
+ * matches no cell dep in one of them is a warning there).
  *
  * The hashes are those of the build the tests ran against, so the file is
  * regenerated after each build rather than written by hand.
@@ -54,8 +57,13 @@ export function configFromMocks(
 ): ScanResult {
   if (!mocks.length) throw new Error("no mock transactions to scan");
   const deployed = new Set<string>();
+  /** Each mock's code cell data hashes. */
+  const codes = new Map<ScannedMock, Set<string>>();
   for (const m of mocks) {
-    for (const d of m.mock.mock_info.cell_deps) if (d.cell_dep.dep_type === "code") deployed.add(ccc.hashCkb(d.data));
+    const own = new Set<string>();
+    for (const d of m.mock.mock_info.cell_deps) if (d.cell_dep.dep_type === "code") own.add(ccc.hashCkb(d.data));
+    codes.set(m, own);
+    for (const h of own) deployed.add(h);
   }
   const found: Record<string, BinaryConfig> = {};
   const matched: string[] = [];
@@ -84,7 +92,9 @@ export function configFromMocks(
     binaries: found,
     scenarios: [...mocks]
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((m) => ({ name: m.name, mock: m.path })),
+      // Only the binaries this mock deploys (possibly none): an explicit list, so
+      // the report neither offers it the others nor warns that they match nothing.
+      .map((m) => ({ name: m.name, mock: m.path, binaries: matched.filter((n) => codes.get(m)!.has(found[n].codeHash!)) })),
   };
   return { config, matched, unused, others: [...deployed].filter((h) => !hashes.has(h)).sort() };
 }

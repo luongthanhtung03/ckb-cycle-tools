@@ -563,7 +563,8 @@ into another, and a new group that does not accept. With `--binaries-from`, a bi
 checkout is left as the mock has it: only the groups whose code it is are not
 compared, and every other binary is still swapped in. A binary offered to a
 scenario that matches none of its cell deps is a warning on that scenario, in
-the comment too. The summary says when the two reports come from different
+the comment too (a cycles.json from `ckb-cycles scan` lists each scenario's own
+binaries, so it has none of these). The summary says when the two reports come from different
 ckb-debugger versions.
 
 #### What a report was measured with: the manifest
@@ -826,8 +827,12 @@ tests.test_heavy_spend input.0.lock: costliest functions (self cycles): args_loo
 
 `scan` makes one `"mock"` scenario per file, and one binary per file in
 `--binaries` (default `build/release`) that a test deployed, matched by its data
-hash, with `<name>.debug` (the template's unstripped copy) as its `symbols`. It
-says on stderr which files no test deployed and which code cells are none of
+hash, with `<name>.debug` (the template's unstripped copy) as its `symbols`.
+Each scenario lists, as its `binaries`, only those its own mock deploys (an
+empty list when it deploys none), so the report swaps into a scenario only the
+contracts its test ran and does not warn that the others match no cell dep
+there; a hand-written cycles.json without the lists still offers every binary
+to every scenario, with that warning. It says on stderr which files no test deployed and which code cells are none of
 the binaries (ckb-testtool's always-success, above). The code hashes are those of
 the build the tests ran against, so the cycles.json is regenerated after each
 build, not committed.

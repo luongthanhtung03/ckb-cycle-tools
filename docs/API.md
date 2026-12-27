@@ -202,7 +202,9 @@ What `ckb-cycles diff` computes. `DiffOptions`: `failAbove` (percent),
 
 What `ckb-cycles scan` runs: a `cycles.json` from the mock transactions a
 ckb-testtool suite wrote. `ScanOptions`: `binariesDir`, `out`, `functions`.
-`configFromMocks` is the pure part (the caller reads the files). Types:
+`configFromMocks` is the pure part (the caller reads the files). Each scenario
+it writes has `binaries`: the binaries its own mock deploys, possibly none.
+Types:
 `ScanResult`, `ScannedMock`, `ScannedBinary`.
 
 ### `runBench(options?) → Promise<BenchResult>`

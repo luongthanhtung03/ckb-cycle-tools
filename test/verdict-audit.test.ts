@@ -164,7 +164,7 @@ const GROWN = "lock v2 ".repeat(10); // 80 bytes: 80,000 cycles, a 10x regressio
 
 describe("Action: adding one new contract to the PR", () => {
   it("does not switch the gate off for every scenario of the contracts that already existed", async () => {
-    // A scan-made cycles.json: no scenario lists its binaries, so every binary is offered to every scenario.
+    // No scenario lists its binaries (as scan wrote them before 1.9.0), so every binary is offered to every scenario.
     const config = JSON.stringify({
       binaries: {
         lock: { path: "build/lock", codeHash: ccc.hashCkb(hex(OLD)) },

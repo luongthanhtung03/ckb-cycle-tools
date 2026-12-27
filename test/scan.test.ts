@@ -52,13 +52,33 @@ describe("configFromMocks", () => {
     expect(r.config).toEqual({
       binaries: { a: { path: "build/release/a", codeHash: ccc.hashCkb(a), symbols: "build/release/a.debug" } },
       scenarios: [
-        { name: "tests.a", mock: "mocks/tests.a.json" },
-        { name: "tests.z", mock: "mocks/tests.z.json" },
+        { name: "tests.a", mock: "mocks/tests.a.json", binaries: ["a"] },
+        { name: "tests.z", mock: "mocks/tests.z.json", binaries: ["a"] },
       ],
     });
     expect(r.matched).toEqual(["a"]);
     expect(r.unused).toEqual(["b"]);
     expect(r.others).toEqual([ccc.hashCkb(other)]);
+  });
+
+  it("lists in each scenario only the binaries its own mock deploys, none included", () => {
+    const r = configFromMocks(
+      [
+        { name: "tests.ab", path: "ab.json", mock: mockWith(b, a) },
+        { name: "tests.b", path: "b.json", mock: mockWith(b) },
+        { name: "tests.none", path: "none.json", mock: mockWith(other) },
+      ],
+      [
+        { name: "b", path: "b", data: b },
+        { name: "a", path: "a", data: a },
+      ],
+    );
+    expect(r.config.scenarios.map((s) => [s.name, s.binaries])).toEqual([
+      ["tests.ab", ["a", "b"]],
+      ["tests.b", ["b"]],
+      // An empty list, not none: without one the report would offer it every binary.
+      ["tests.none", []],
+    ]);
   });
 
   it("names a binary built twice under two names once", () => {
@@ -117,6 +137,7 @@ describe("scanTestMocks on the fixture project", () => {
       "tests.test_two_transactions-2",
     ]);
     expect(written.scenarios[0].mock).toBe("mocks/tests.test_beside_always_success.json");
+    expect(written.scenarios.every((s: { binaries: string[] }) => s.binaries.join() === "args-loop")).toBe(true);
     expect(r.unused).toEqual(["stale-contract"]);
     // ckb-testtool's built-in always-success, deployed by one test.
     expect(r.others).toHaveLength(1);
@@ -163,4 +184,60 @@ describe("scanTestMocks on the fixture project", () => {
       ["tests.test_two_transactions-2", "input.0.lock", "args-loop", 0, 188_576],
     ]);
   }, 120_000);
+});
+
+describe("the report on a scan-made cycles.json", () => {
+  // Two contracts, each deployed by one test: every binary in every scenario would be two warnings.
+  const hex = (t: string) => ccc.hexFrom(new TextEncoder().encode(t));
+  const lockMock = (code: string): MockTransaction => {
+    const m = mockWith(new TextEncoder().encode(code));
+    const prev = { tx_hash: "0x" + "11".repeat(32), index: "0x0" };
+    const lock = { code_hash: ccc.hashCkb(hex(code)), hash_type: "data2", args: "0x" };
+    m.mock_info.inputs = [{ input: { since: "0x0", previous_output: prev }, output: { capacity: "0x0", lock, type: null }, data: "0x", header: null }];
+    m.tx.inputs = [{ since: "0x0", previous_output: prev }];
+    m.tx.cell_deps = [m.mock_info.cell_deps[0].cell_dep];
+    m.tx.witnesses = ["0x"];
+    return m;
+  };
+  /** Cycles: 1,000 per byte of the lock's code. */
+  const fakeDebugger = async (args: string[]): Promise<DebuggerOutput> => {
+    if (args[0] === "--version") return { stdout: "ckb-debugger 1.1.1\n", stderr: "", exitCode: 0 };
+    const mock = JSON.parse(readFileSync(args[args.indexOf("--tx-file") + 1], "utf8")) as MockTransaction;
+    const want = mock.mock_info.inputs[0].output.lock.code_hash;
+    const dep = mock.mock_info.cell_deps.find((d) => ccc.hashCkb(d.data) === want)!;
+    return { stdout: `Run result: 0\nAll cycles: ${((dep.data.length - 2) / 2) * 1000}(x)\n`, stderr: "", exitCode: 0 };
+  };
+  let dir: string;
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "ckb-cycles-scan-report-"));
+    mkdirSync(join(dir, "build/release"), { recursive: true });
+    mkdirSync(join(dir, "mocks"));
+    writeFileSync(join(dir, "build/release/alpha"), "alpha v1");
+    writeFileSync(join(dir, "build/release/beta"), "beta v1 ");
+    writeFileSync(join(dir, "mocks/tests.test_alpha.json"), JSON.stringify(lockMock("alpha v1")));
+    writeFileSync(join(dir, "mocks/tests.test_beta.json"), JSON.stringify(lockMock("beta v1 ")));
+    await scanTestMocks(join(dir, "mocks"), { binariesDir: join(dir, "build/release"), out: join(dir, "cycles.json") });
+    // Then alpha changes, as on a pull request: its build is swapped into its test's mock.
+    writeFileSync(join(dir, "build/release/alpha"), "alpha v2, twice as long");
+  });
+
+  it("warns about no binary another scenario's test deploys", async () => {
+    const r = await runReport(join(dir, "cycles.json"), { roots: [dir], runDebugger: fakeDebugger });
+    expect(r.errors).toEqual([]);
+    expect(r.scenarios.map((s) => [s.name, s.groups[0].script, s.groups[0].cycles, s.warnings])).toEqual([
+      ["tests.test_alpha", "alpha", 23_000, undefined],
+      ["tests.test_beta", expect.any(String), 8_000, undefined],
+    ]);
+  });
+
+  it("still warns on a hand-written config that offers every binary to every scenario", async () => {
+    const config = JSON.parse(readFileSync(join(dir, "cycles.json"), "utf8"));
+    for (const s of config.scenarios) delete s.binaries;
+    writeFileSync(join(dir, "hand.json"), JSON.stringify(config));
+    const r = await runReport(join(dir, "hand.json"), { roots: [dir], runDebugger: fakeDebugger });
+    expect(r.scenarios.map((s) => [s.name, s.groups[0].cycles, s.warnings])).toEqual([
+      ["tests.test_alpha", 23_000, [expect.stringMatching(/^binary "beta" matches no cell dep in this scenario/)]],
+      ["tests.test_beta", 8_000, [expect.stringMatching(/^binary "alpha" matches no cell dep in this scenario/)]],
+    ]);
+  });
 });
