@@ -4,7 +4,7 @@ Cycle measurement for CKB on-chain scripts.
 
 **Live demo:** [ckb-cycle-tools.vercel.app](https://ckb-cycle-tools.vercel.app/) — paste a testnet tx hash, see cycles and script groups (CKB testnet).
 
-**Status: v1.9.1 on npm** (28 Dec 2026; [npm](https://www.npmjs.com/package/ckb-cycle-tools), [changelog](CHANGELOG.md)). Built in the open during my CKBuilder programme.
+**Status: v1.9.2 on npm** (29 Dec 2026; [npm](https://www.npmjs.com/package/ckb-cycle-tools), [changelog](CHANGELOG.md)). Built in the open during my CKBuilder programme.
 
 | When | Milestone |
 |---|---|
@@ -17,7 +17,7 @@ Cycle measurement for CKB on-chain scripts.
 | w/c 23 Nov | ✅ v1.5.0 (24 Nov): named frames for stripped deployed binaries, from a linker map (`flame --map`) or the binary's own `.symtab`; ✅ v1.6.0 (24 Nov): `ckb-cycles bench`, cargo-bench style baselines for ckb-script-templates projects; linker maps in `report`; v1.6.1: `<command> --help` for every command, docs checked against 1.6.0, clearer note on a spawned server's own exit code |
 | w/c 30 Nov | ✅ v1.7.0 (1 Dec): `fallbackRpc` and `PUBLIC_RPC_NODES`, a replay that moves to the next public node when one does not answer (`planReplay` `rpcUrls`); the web demo asks testnet.ckbapp.dev first (inspect plus per-group cycles on a large transaction: about 100 s to 6.5 s); v1.7.1: the CLI falls back across the public nodes too (15 s per node), and the published types no longer need @types/node |
 | w/c 7 Dec | ✅ v1.8.0 (9 Dec): Rust v0 function names demangled in full (generics, closures, impls) in flamegraphs and reports, checked against rustc-demangle; `--version`; says which ckb-debugger ran |
-| w/c 28 Dec | ✅ v1.9.1 (28 Dec): the differential flamegraph header shows the same measured totals as the table, with what the profiled frames cover |
+| w/c 28 Dec | ✅ v1.9.1 (28 Dec): the differential flamegraph header shows the same measured totals as the table, with what the profiled frames cover; v1.9.2 (29 Dec): the Action's comment job hardened against a hostile report (mentions written as character references, quadratic matching of long function lists) |
 | w/c 21 Dec | ✅ v1.9.0 (27 Dec): differential flamegraphs (`diff --flamegraph`), one SVG of base against head per script group coloured by where cycles rose or fell; the Action uploads them, and with `flamegraph-branch` the PR comment shows the most changed group's inline next to the per-function table |
 
 ## The problem
@@ -56,7 +56,7 @@ npm install -g ckb-cycle-tools   # the ckb-cycles command
 ckb-cycles <tx hash>             # or without installing: npx -p ckb-cycle-tools ckb-cycles <tx hash>
 ```
 
-[ckb-cycle-tools on npm](https://www.npmjs.com/package/ckb-cycle-tools) (v1.9.1, ESM, Node 20 or
+[ckb-cycle-tools on npm](https://www.npmjs.com/package/ckb-cycle-tools) (v1.9.2, ESM, Node 20 or
 later). It drives `ckb-debugger`, found in this order: `--debugger <path>`, the
 `CKB_DEBUGGER_PATH` environment variable, PATH (a real executable, never a `.cmd`
 shim), then offckb's tools directory on Windows. The first match is used, not

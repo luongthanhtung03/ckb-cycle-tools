@@ -1,6 +1,6 @@
 # API
 
-ckb-cycle-tools 1.9.1. The [README](../README.md) explains what each tool
+ckb-cycle-tools 1.9.2. The [README](../README.md) explains what each tool
 measures and why; this page lists what the package exports and where to import
 it from. `test/docs.test.ts` checks that every public name is on this page.
 

@@ -2,7 +2,7 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
-## 1.9.2 (unreleased)
+## 1.9.2 (2026-12-29)
 
 ### Fixed
 - `action/comment` posts `&commat;` and `&num;` in the markdown it is given
