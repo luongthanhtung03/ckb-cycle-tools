@@ -79,6 +79,10 @@ Windows builds, 17 Nov 2026):
 - It ran on Windows (native builds for x86_64-pc-windows-msvc). The CI job in
   `.github/workflows/compat.yml` runs the same check with the Linux builds; its
   first run on GitHub (2 Nov 2026, commit 3127518) passed with the same results.
+  The 1.1.1 and 1.1.2 Linux builds (x86_64-unknown-linux-gnu, and wasm32-wasip1)
+  were run through it locally in Docker (node:22-bookworm) on 30 Dec 2026: 140
+  scenario runs, 360 script groups, all identical to native 1.1.2. 1.1.2 is still
+  the newest release.
 - macOS builds are not in the manifest.
 - The scenarios are frozen inputs. A future CKB-VM version would be a new
   `--script-version`, and the sweep would need it added.
