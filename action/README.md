@@ -169,6 +169,7 @@ jobs:
     needs: report
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10             # it reads the PR's data: bounded, whatever that holds
     permissions:
       pull-requests: write
     steps:
@@ -250,6 +251,7 @@ jobs:
   comment:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read                 # the other run's artifact
       pull-requests: write

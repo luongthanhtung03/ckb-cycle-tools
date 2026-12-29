@@ -451,6 +451,26 @@ describe.skipIf(!bash)("action/comment: a workflow_run job and an untrusted arti
     expect(readFileSync(md, "utf8")).toContain("@someone");
     rmSync(body, { force: true });
   });
+
+  // GitHub reads mentions and refs in the rendered text, after HTML character
+  // references are decoded: &commat;org/team pings a team, &num;12 links an issue.
+  // A numeric one (&#64;, &#x40;) is already broken by the space after its #.
+  it("posts a copy in which no character reference spells an @mention or #ref", () => {
+    const j = job(fresh(), "", 0);
+    writeFileSync(
+      join(dir, "ckb-cycles", "comment.md"),
+      "<!-- ckb-cycles-report -->\ncc &commat;org/security &num;12 &#64;a &#x40;b and &amp; &lt;\n",
+    );
+    const r = check(j);
+    const body =
+      process.platform === "win32"
+        ? spawnSync("bash", ["-c", 'cygpath -w "$0"', r.outputs.body], { encoding: "utf8" }).stdout.trim()
+        : r.outputs.body;
+    expect(readFileSync(body, "utf8")).toBe(
+      "<!-- ckb-cycles-report -->\ncc &amp;commat;org/security &amp;num;12 &#​64;a &#​x40;b and &amp; &lt;\n",
+    );
+    rmSync(body, { force: true });
+  });
 });
 
 describe.skipIf(!bash)("action.yml: informational", { timeout: 60_000 }, () => {
@@ -981,6 +1001,20 @@ describe.skipIf(!bash)("action/comment: flamegraph-branch", { timeout: 60_000 },
       [`${head}<text>&xxe;</text></svg>`, "entity"],
       [`<?xml version="1.0"?>${head}</svg>`, "does not start"],
       [`${head}<text x="1" y="2" fill="#fff">a < b</text></svg>`, "markup"],
+      // Hostile-artifact review, 29 Dec: casing, namespaces, quoting, CDATA, DOCTYPE, style.
+      [`${head}<Script>alert(1)</Script></svg>`, "<Script>"],
+      [`${head}<svg:script>alert(1)</svg:script></svg>`, "<svg:script>"],
+      [`${head}<rect ONLOAD="x"/></svg>`, "ONLOAD attribute"],
+      [`${head}<rect xlink:onload="x"/></svg>`, "xlink:onload attribute"],
+      [`${head}<rect style="fill:url(#x)"/></svg>`, "style attribute"],
+      [`${head}<rect fill='red' onload='x'/></svg>`, "markup"],
+      [`${head}<rect fill="a&#40;b"/></svg>`, "fill value"],
+      [`${head}<text><![CDATA[x]]></text></svg>`, "markup"],
+      [`<!DOCTYPE svg [<!ENTITY x "y">]>${head}</svg>`, "does not start"],
+      [`${head}<!DOCTYPE x></svg>`, "markup"],
+      [`${head}<text>&#x3c;script&#x3e;</text></svg>`, "entity"],
+      [`${head}<g xmlns="http://www.w3.org/1999/xhtml"><script>x</script></g></svg>`, "xmlns value"],
+      [`${head}<g xmlns:x="http://www.w3.org/1999/xlink"/></svg>`, "xmlns:x attribute"],
     ] as const) {
       expect(svgProblem(bad), bad).toContain(why);
     }

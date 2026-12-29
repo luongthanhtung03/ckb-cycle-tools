@@ -433,6 +433,21 @@ describe("functions", () => {
     expect(formatText(d).split("\n").at(-1)).toBe(`functions in s input.0.lock not recorded: ${warning}`);
   });
 
+  // A report is the PR's data, read in the comment job that holds a write token: a
+  // file of 100,000 functions or spawned scripts must not keep it busy for an hour.
+  it("matches long function and spawned-script lists in linear time", () => {
+    const n = 100_000;
+    const fns = (k: number) => Array.from({ length: n }, (_, i) => f(`f${i}`, i + k));
+    const kids = (k: number) => Array.from({ length: n }, (_, i) => ({ vm: i + 1, parent: 0, script: "c", result: 0, profiled: i + k, functions: [] }));
+    const side = (k: number) => report({ name: "s", groups: [fg(1 + k, fns(k), { spawned: n, children: kids(k) })] });
+    const start = performance.now();
+    const d = diffReports(side(0), side(1));
+    expect(performance.now() - start).toBeLessThan(5_000);
+    expect(d.rows[0].functions).toHaveLength(n);
+    expect(d.rows[0].children).toHaveLength(n);
+    expect(d.rows[0].children![n - 1]).toMatchObject({ vm: n, delta: 1 });
+  });
+
   it("adds one compact line per group to the terminal table", () => {
     const d = diffReports(
       report({ name: "s", groups: [fg(1, [f("a", 5), f("b", 7)])] }),

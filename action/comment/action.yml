@@ -118,7 +118,9 @@ runs:
         if [ "$(head -n 1 "$MARKDOWN")" != '<!-- ckb-cycles-report -->' ]; then skip "the file is not a cycle report"; fi
         if [ "$(tr -d '\000' < "$MARKDOWN" | wc -c)" != "$size" ]; then skip "the report has NUL bytes"; fi
         body=$(mktemp /tmp/ckb-comment.XXXXXXXX)
-        LC_ALL=C sed 's/\([@#]\)\([A-Za-z0-9_]\)/\1\xe2\x80\x8b\2/g' "$MARKDOWN" > "$body"
+        # GitHub finds mentions after decoding character references: &commat; and &num;
+        # are shown as text (a numeric one, &#64;, is broken by the space after its #).
+        LC_ALL=C sed -e 's/\([@#]\)\([A-Za-z0-9_]\)/\1\xe2\x80\x8b\2/g' -e 's/&\(commat\|num\);/\&amp;\1;/g' "$MARKDOWN" > "$body"
 
         cfg=$(mktemp -d /tmp/ckb-gh.XXXXXXXX)
         trap 'rm -rf "$cfg"' EXIT

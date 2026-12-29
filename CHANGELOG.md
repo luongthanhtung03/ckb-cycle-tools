@@ -2,6 +2,18 @@
 
 This project follows [semantic versioning](https://semver.org/).
 
+## 1.9.2 (unreleased)
+
+### Fixed
+- `action/comment` posts `&commat;` and `&num;` in the markdown it is given
+  as text: GitHub decodes character references before it finds mentions, so
+  a hostile pull request's report could ping a user or team (`&commat;org/team`)
+  or link an issue through the comment job. `diff` matches function and
+  spawned-script lists by name and VM id through a map: a report of 100,000
+  functions took over two minutes (it is the PR's data, read in the comment
+  job that holds a write token), now about a second for the whole diff. The comment jobs in
+  the Action's examples have `timeout-minutes: 10`.
+
 ## 1.9.1 (2026-12-28)
 
 ### Fixed

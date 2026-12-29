@@ -702,9 +702,13 @@ const childLabel = (c: ChildResult) =>
  */
 export function childDeltas(base: ChildResult[] | undefined, head: ChildResult[]): ChildDelta[] {
   const vms = [...new Set([...head.map((c) => c.vm), ...(base ?? []).map((c) => c.vm)])].sort((x, y) => x - y);
+  // By VM id, the first of each as `find` would give: a report is the PR's, its lists as long as it likes.
+  const byVm = (list: ChildResult[]) => list.reduce((m, c) => (m.has(c.vm) ? m : m.set(c.vm, c)), new Map<number, ChildResult>());
+  const bs = base && byVm(base);
+  const hs = byVm(head);
   return vms.map((vm): ChildDelta => {
-    const b = base?.find((c) => c.vm === vm);
-    const h = head.find((c) => c.vm === vm);
+    const b = bs?.get(vm);
+    const h = hs.get(vm);
     const side = (c: ChildResult) => ({ result: childLabel(c), ...(c.profiled !== undefined && !c.failed && { profiled: c.profiled }) });
     // Another script at this VM id (the spawning script spawns in another order, or something
     // else): not one script's change. Matched by name, not by data hash, which every rebuild of
@@ -741,17 +745,21 @@ export function functionDeltas(base: FunctionResult[] | undefined, head: Functio
   const ascii = (list: FunctionResult[]) => list.map((f) => ({ ...f, name: asciiFrame(f.name) }));
   base = base && ascii(base);
   head = ascii(head);
-  const side = (list: FunctionResult[] | undefined, name: string) => {
+  // By name, the first of each as `find` would give: a report is the PR's, its lists as long as it likes.
+  const byName = (list: FunctionResult[]) => list.reduce((m, f) => (m.has(f.name) ? m : m.set(f.name, f)), new Map<string, FunctionResult>());
+  const bs = base && byName(base);
+  const hs = byName(head);
+  const side = (list: FunctionResult[] | undefined, found: Map<string, FunctionResult> | undefined, name: string) => {
     if (!list) return undefined;
-    const f = list.find((f) => f.name === name);
+    const f = found!.get(name);
     return f ? f.self : list.length < FUNCTION_LIMIT ? 0 : undefined;
   };
   const names = [...new Set([...head.map((f) => f.name), ...(base ?? []).map((f) => f.name)])];
   const size = (d: FunctionDelta) => Math.abs(d.delta ?? d.head ?? d.base ?? 0);
   return names
     .map((name): FunctionDelta => {
-      const b = side(base, name);
-      const h = side(head, name);
+      const b = side(base, bs, name);
+      const h = side(head, hs, name);
       return { name, ...(b !== undefined && { base: b }), ...(h !== undefined && { head: h }), ...(b !== undefined && h !== undefined && { delta: h - b }) };
     })
     .filter((d) => d.delta !== 0)
